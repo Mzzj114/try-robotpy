@@ -13,12 +13,9 @@ from wpimath.kinematics import (
 )
 
 from constants import (
-    AutoConstants,
+    ModuleConstants,
+    DriveConstants,
     ArmConstants,
-    ArmConstants,
-    SteeringSysIdConstants,
-    VisionConstants,
-    ArmConstants
 )
 import rev
 from wpimath.controller import (
@@ -37,23 +34,23 @@ from constants import ArmConstants, ArmConstants
 class Arm (commands2.Subsystem):
     def __init__(self) -> None:
         super().__init__()
-        self._arm_motors=[] 
+        self._arm_motors: list[rev.SparkMax] = [] 
 
         for canID in ArmConstants.kFirstStageMotorIDs:
-            self._arm_motor.append(rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless))
+            self._arm_motors.append(rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless))
         
             #configuration
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
             arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
-            arm_config.smartCurrentLimit(ArmConstants.kDriveCurrentLimit)
+            arm_config.smartCurrentLimit(ModuleConstants.kDriveCurrentLimit)
             arm_config.encoder.positionConversionFactor(
                 ArmConstants.kAngleConversionFactor
             )
             arm_config.encoder.velocityConversionFactor(
                 ArmConstants.kAngleConversionFactor
             )
-            self.arm_motors[-1].configure(
+            self._arm_motors[-1].configure(
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
                 rev.PersistMode.kNoPersistParameters,)
@@ -66,7 +63,7 @@ class Arm (commands2.Subsystem):
                 ArmConstants.kMaxAngularSpeed,
                 ArmConstants.kModuleMaxAngularAcceleration,
             ))
-        self._first_stage_arm_pid.enableContinuousInput(-math.pi, math.pi)
+        self._first_stage_pid.enableContinuousInput(-math.pi, math.pi)
         self._first_stage_arm_feedforward = ArmFeedforward(
                     ArmConstants.kFirstStageArmS,
                     ArmConstants.kFirstStageArmG,
@@ -78,3 +75,4 @@ class Arm (commands2.Subsystem):
         
         zero when arm is parallel to ground and facing front of the robot
         '''
+        pass

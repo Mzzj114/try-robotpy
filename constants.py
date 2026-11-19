@@ -56,15 +56,20 @@ class DriveConstants:
     kDriveDeadband = 0.09
 
 class ArmConstants:
-    kFirstStageMotorIDs = [7,8,9]
+    kFirstStageMotorIDs = [7, 8, 9]
     kFirstStageGearRatio = 1/60
+    
     kFirstStageArmP = 2.0
-    kFirstStageArmS = 0
-    kFirstStageArmV = 0
-    kFirstStageArmG = 0
-    kAngleConversionFactor = 2*math.pi*kFirstStageGearRatio 
+    kFirstStageArmI = 0.0
+    kFirstStageArmD = 0.0
+
+    kFirstStageArmS = 0.0
+    kFirstStageArmV = 0.0
+    kFirstStageArmG = 0.0
+    
+    kAngleConversionFactor = 2 * math.pi * kFirstStageGearRatio 
     kMaxAngularSpeed = 1.0 * math.pi  # rad/s
-    kModuleMaxAngularAcceleration = 2.0 * math.pi  # rad/s^2
+    kModuleMaxAngularAcceleration = 2.0 * math.pi
 
 class ModuleConstants:
     """Per-module constants (Spark MAX CAN IDs, PID gains, offsets)."""
