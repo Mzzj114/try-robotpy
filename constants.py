@@ -66,8 +66,12 @@ class ArmConstants:
     kFirstStageArmS = 0.0
     kFirstStageArmV = 0.0
     kFirstStageArmG = 0.0
-    
-    kAngleConversionFactor = 2 * math.pi * kFirstStageGearRatio 
+
+    kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
+    kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4
+
+    kMotorPosistionConversionFactor = 2 * math.pi * kFirstStageGearRatio
+
     kMaxAngularSpeed = 1.0 * math.pi  # rad/s
     kModuleMaxAngularAcceleration = 2.0 * math.pi
 
