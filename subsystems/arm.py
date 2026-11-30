@@ -1,16 +1,7 @@
-from dataclasses import dataclass
-
 import commands2
 import wpilib
-from pathplannerlib.config import PIDConstants, RobotConfig
-from wpilib.sysid import SysIdRoutineLog
 from wpimath.controller import PIDController
 from wpimath.geometry import Rotation2d
-from wpimath.kinematics import (
-    ChassisSpeeds,
-    SwerveModulePosition,
-    SwerveModuleState,
-)
 
 from constants import (
     ModuleConstants,
@@ -19,13 +10,10 @@ from constants import (
 )
 import rev
 from wpimath.controller import (
-    PIDController,
     ProfiledPIDControllerRadians,
-    SimpleMotorFeedforwardMeters,
     ArmFeedforward,
 )
 from wpimath.geometry import Rotation2d
-from wpimath.kinematics import SwerveModulePosition, SwerveModuleState
 from wpimath.trajectory import TrapezoidProfileRadians
 import math
 
@@ -54,7 +42,10 @@ class Arm (commands2.Subsystem):
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
                 rev.PersistMode.kNoPersistParameters,)
-            
+
+
+        # Controllers
+        
         self._first_stage_pid = ProfiledPIDControllerRadians(
             ArmConstants.kFirstStageArmP,
             ArmConstants.kFirstStageArmI,
@@ -62,13 +53,18 @@ class Arm (commands2.Subsystem):
             TrapezoidProfileRadians.Constraints(
                 ArmConstants.kMaxAngularSpeed,
                 ArmConstants.kModuleMaxAngularAcceleration,
-            ))
+            )
+        )
+        
         self._first_stage_pid.enableContinuousInput(-math.pi, math.pi)
+
         self._first_stage_arm_feedforward = ArmFeedforward(
-                    ArmConstants.kFirstStageArmS,
-                    ArmConstants.kFirstStageArmG,
-                    ArmConstants.kFirstStageArmV,
-                )
+            ArmConstants.kFirstStageArmS,
+            ArmConstants.kFirstStageArmG,
+            ArmConstants.kFirstStageArmV,
+        )
+
+        
     def setDesiredAngle(self, angle: float):
         '''
         input angle radians
