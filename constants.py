@@ -1,4 +1,4 @@
-"""Hardware constants for the MK4i NEO Vortex swerve drivetrain demo.
+"""Hardware constants for the MK4i swerve drivetrain and first stage arm.
 
 These values are placeholders based on common MK4i configurations.
 Update them to match the actual robot wiring and chosen gear ratio.
@@ -64,8 +64,8 @@ class ArmConstants:
     kFirstStageArmD = 0.0
 
     kFirstStageArmS = 0.0
-    kFirstStageArmV = 0.0
-    kFirstStageArmG = 0.0
+    kFirstStageArmV = 1.0
+    kFirstStageArmG = 0.16
 
     kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
     kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4
@@ -74,6 +74,23 @@ class ArmConstants:
 
     kMaxAngularSpeed = 1.0 * math.pi  # rad/s
     kModuleMaxAngularAcceleration = 2.0 * math.pi
+
+    # First stage mechanism, used by the simulation model in physics.py.
+    # The arm is modelled as a uniform rod pivoting at one end, so its centre
+    # of mass is at half its length and its inertia is (1/3) * m * L^2.
+    kFirstStageArmMassKg = 2.2
+    kFirstStageArmLengthMeters = 0.686
+    kFirstStageArmInertiaKgMetersSquared = (
+        kFirstStageArmMassKg * kFirstStageArmLengthMeters**2 / 3.0
+    )
+    kFirstStageArmEfficiency = 0.85
+    kFirstStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the pivot
+
+    # Mechanical travel, in radians from horizontal. One encoder turn maps to
+    # kAbsEncoderPosistionConversionFactor radians of arm travel, so the real
+    # arm must stay below the wrap point (or the encoder needs a zero offset).
+    kFirstStageMinAngle = 0.0
+    kFirstStageMaxAngle = math.pi / 2.0
 
 class ModuleConstants:
     """Per-module constants (Spark MAX CAN IDs, PID gains, offsets)."""
