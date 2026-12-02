@@ -33,6 +33,7 @@ class Robot(commands2.TimedCommandRobot):
         # Odometry and control still run at the full loop rate.
         self.addPeriodic(self.swerve.publishTelemetry, 0.1)
         self.addPeriodic(self.swerve.publishSlowTelemetry, 1.0, 0.05)
+        self.addPeriodic(self.arm.publishTelemetry, 0.1)
 
         self.driver_controller = CommandXboxController(
             OIConstants.kDriverControllerPort

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import rev
+import wpilib
 
 from constants import ArmConstants
 
@@ -77,33 +78,42 @@ def test_below_goal_commands_positive_voltage(
 
         _run_control_loop(robot, math.pi / 2)
 
+        # The feedforward also pulls upward here, so check the PID correction
+        # too rather than only the total voltage.
+        assert robot.arm._last_pid_output > 0.0
         assert _commanded_voltage(robot) > 0.0
 
 
-def test_above_goal_commands_negative_voltage(
+def test_above_goal_commands_downward_correction(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """An arm above its goal must be driven toward decreasing angle."""
+    """An arm above its goal must get a downward PID correction."""
     with control.run_robot():
         _write_encoder_state(robot, 1.0)
         robot.arm.getFirstStagePid().reset(1.0)
 
         _run_control_loop(robot, 0.0)
 
-        assert _commanded_voltage(robot) < 0.0
+        # Gravity feedforward can keep the total voltage positive at this
+        # angle; the correction itself must point down.
+        assert robot.arm._last_pid_output < 0.0
 
 
-def test_at_goal_commands_no_voltage(
+def test_at_goal_commands_hold_voltage(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """At the goal with zero feedforward gains, the loop outputs nothing."""
+    """At the goal the PID is silent and only gravity feedforward remains."""
     with control.run_robot():
         _write_encoder_state(robot, 0.7)
         robot.arm.getFirstStagePid().reset(0.7)
 
         _run_control_loop(robot, 0.7)
 
-        assert _commanded_voltage(robot) == pytest.approx(0.0, abs=1e-6)
+        assert robot.arm._last_pid_output == pytest.approx(0.0, abs=1e-6)
+        assert _commanded_voltage(robot) == pytest.approx(
+            robot.arm._first_stage_arm_feedforward.calculate(0.7, 0.0),
+            abs=1e-6,
+        )
 
 
 def test_profile_limits_the_first_step(
@@ -138,6 +148,24 @@ def test_all_first_stage_motors_get_the_same_voltage(
             for motor in robot.arm.getFirstStageMotors()
         ]
         assert voltages == pytest.approx([voltages[0]] * len(voltages))
+
+
+def test_publish_telemetry_updates_the_mechanism(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """The Mechanism2d and dashboard follow the injected arm state."""
+    with control.run_robot():
+        _write_encoder_state(robot, math.pi / 4)
+        robot.arm.getFirstStagePid().reset(math.pi / 4)
+
+        robot.arm.publishTelemetry()
+
+        # Green ligament is measured, red is the profile setpoint.
+        assert robot.arm._arm_ligament.getAngle() == pytest.approx(45.0)
+        assert robot.arm._setpoint_ligament.getAngle() == pytest.approx(45.0)
+        assert wpilib.SmartDashboard.getNumber(
+            "Arm/Angle (deg)", 0.0
+        ) == pytest.approx(45.0)
 
 
 def test_feedforward_uses_profile_setpoint_not_measurement(
