@@ -57,14 +57,17 @@ class Arm(commands2.Subsystem):
                 ArmConstants.kModuleMaxAngularAcceleration,
             )
         )
-        
-        self._first_stage_pid.enableContinuousInput(-math.pi, math.pi)
+
+        # The arm is limited to its range
+        # self._first_stage_pid.enableContinuousInput(-math.pi, math.pi)
 
         self._first_stage_arm_feedforward = ArmFeedforward(
             ArmConstants.kFirstStageArmS,
             ArmConstants.kFirstStageArmG,
             ArmConstants.kFirstStageArmV,
         )
+
+        self._first_stage_pid.reset(self.getFirstStageAngle())
 
         
     def setDesiredAngle(self, angle: float):
@@ -74,13 +77,14 @@ class Arm(commands2.Subsystem):
         zero when arm is parallel to ground and facing front of the robot
         '''
 
-        ff_output = self._first_stage_arm_feedforward.calculate(self.getFirstStageAngle(), self.getFirstStageVelocity())
-
         pid_output = self._first_stage_pid.calculate(self.getFirstStageAngle(), angle)
-        
-        output_voltage = ff_output + pid_output
 
-        self._setVoltage(output_voltage)
+        setpoint = self._first_stage_pid.getSetpoint()
+        ff_output = self._first_stage_arm_feedforward.calculate(
+            setpoint.position, setpoint.velocity
+        )
+
+        self._setVoltage(ff_output + pid_output)
 
 
     def _setVoltage(self, voltage: float):
@@ -101,3 +105,11 @@ class Arm(commands2.Subsystem):
             return in radians/s
             '''
             return self._absolute_encoder.getVelocity() * ArmConstants.kAbsEncoderVelocityConversionFactor
+
+    def getFirstStageMotors(self) -> list[rev.SparkMax]:
+        '''Return the first stage Spark MAX controllers (simulation access).'''
+        return self._arm_motors
+
+    def getFirstStagePid(self) -> ProfiledPIDControllerRadians:
+        '''Return the first stage profiled position controller.'''
+        return self._first_stage_pid

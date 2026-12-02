@@ -6,6 +6,7 @@ import wpilib
 from commands2.button import CommandXboxController, Trigger
 from commands2.sysid import SysIdRoutine
 from pathplannerlib.auto import AutoBuilder, PathPlannerAuto
+from wpimath.units import degreesToRadians
 
 from commands.module_test import ModuleTestCommand
 from commands.swerve_drive import SwerveDriveCommand
@@ -14,8 +15,10 @@ from commands.sysid import SteeringSysIdCommands
 from commands.tune_path_pid import TunePathRotationPID, TunePathTranslationPID
 from commands.tune_pid import TuneDrivePID, TuneTurnFF, TuneTurnPID
 from constants import AutoConstants, OIConstants
+
 from debug_console import DebugConsole
 from subsystems.swerve_drive import SwerveDrive
+from subsystems.arm import Arm
 
 
 class Robot(commands2.TimedCommandRobot):
@@ -23,6 +26,8 @@ class Robot(commands2.TimedCommandRobot):
         """Create subsystems, input devices, and default commands."""
 
         self.swerve = SwerveDrive()
+
+        self.arm = Arm()
 
         # Run dashboard telemetry at 10/1 Hz instead of every 20 ms loop.
         # Odometry and control still run at the full loop rate.
@@ -96,8 +101,8 @@ class Robot(commands2.TimedCommandRobot):
             )
         )
 
-        self.driver_controller.a().onTrue(TunePathTranslationPID(self.swerve).withTimeout(5))
-        self.driver_controller.b().onTrue(TunePathRotationPID(self.swerve).withTimeout(5))
+        # self.driver_controller.a().onTrue(TunePathTranslationPID(self.swerve).withTimeout(5))
+        # self.driver_controller.b().onTrue(TunePathRotationPID(self.swerve).withTimeout(5))
 
         # X: pathfind on the fly to the blue-alliance origin, rotating to 0 deg.
         self.driver_controller.x().onTrue(
@@ -108,6 +113,16 @@ class Robot(commands2.TimedCommandRobot):
         )
         self.driver_controller.y().whileTrue(AlignToPose(self.swerve, AutoConstants.kDriveToOriginPose))
 
+        self.driver_controller.a().whileTrue(
+            commands2.RepeatCommand(commands2.InstantCommand(
+                lambda: self.arm.setDesiredAngle(degreesToRadians(45))
+            ))
+        )
+        self.driver_controller.a().whileFalse(
+            commands2.RepeatCommand(commands2.InstantCommand(
+                lambda: self.arm.setDesiredAngle(degreesToRadians(90))
+            ))
+        )
 
     def configureSysidKeybinds(self) -> None:
         # Steering SysId. These are test-only bindings: the command runs only
