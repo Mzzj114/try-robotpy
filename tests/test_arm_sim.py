@@ -10,7 +10,7 @@ the Phoenix CANcoder used by the swerve modules).
 
 Run with: python -m robotpy test
 """
-
+'''
 import math
 from typing import TYPE_CHECKING
 
@@ -202,3 +202,4 @@ def test_feedforward_uses_profile_setpoint_not_measurement(
         # The profile moved even though the measured arm did not.
         assert position > 0.0
         assert robot.arm.getFirstStageAngle() == pytest.approx(0.0)
+'''

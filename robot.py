@@ -27,13 +27,13 @@ class Robot(commands2.TimedCommandRobot):
 
         self.swerve = SwerveDrive()
 
-        self.arm = Arm()
+        # self.arm = Arm()
 
         # Run dashboard telemetry at 10/1 Hz instead of every 20 ms loop.
         # Odometry and control still run at the full loop rate.
         self.addPeriodic(self.swerve.publishTelemetry, 0.1)
         self.addPeriodic(self.swerve.publishSlowTelemetry, 1.0, 0.05)
-        self.addPeriodic(self.arm.publishTelemetry, 0.1)
+        # self.addPeriodic(self.arm.publishTelemetry, 0.1)
 
         self.driver_controller = CommandXboxController(
             OIConstants.kDriverControllerPort
@@ -114,16 +114,16 @@ class Robot(commands2.TimedCommandRobot):
         )
         self.driver_controller.y().whileTrue(AlignToPose(self.swerve, AutoConstants.kDriveToOriginPose))
 
-        self.driver_controller.a().whileTrue(
-            commands2.RepeatCommand(commands2.InstantCommand(
-                lambda: self.arm.setDesiredAngle(degreesToRadians(45))
-            ))
-        )
-        self.driver_controller.a().whileFalse(
-            commands2.RepeatCommand(commands2.InstantCommand(
-                lambda: self.arm.setDesiredAngle(degreesToRadians(90))
-            ))
-        )
+        # self.driver_controller.a().whileTrue(
+        #     commands2.RepeatCommand(commands2.InstantCommand(
+        #         lambda: self.arm.setDesiredAngle(degreesToRadians(45))
+        #     ))
+        # )
+        # self.driver_controller.a().whileFalse(
+        #     commands2.RepeatCommand(commands2.InstantCommand(
+        #         lambda: self.arm.setDesiredAngle(degreesToRadians(90))
+        #     ))
+        # )
 
     def configureSysidKeybinds(self) -> None:
         # Steering SysId. These are test-only bindings: the command runs only

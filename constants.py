@@ -56,7 +56,7 @@ class DriveConstants:
     kDriveDeadband = 0.09
 
 class ArmConstants:
-    kFirstStageMotorIDs = [7, 8, 9]
+    kFirstStageMotorIDs = [4, 5, 6]
     kFirstStageGearRatio = 1/60
     
     kFirstStageArmP = 2.0
@@ -65,7 +65,19 @@ class ArmConstants:
 
     kFirstStageArmS = 0.0
     kFirstStageArmV = 1.0
-    kFirstStageArmG = 0.16
+    kFirstStageArmG1 = 0.16
+    kFirstStageArmG2 = 0.16
+
+    kSecondStageMotorIDs = [7, 8, 9]
+    kSecondStageGearRatio = 1/60
+    
+    kSecondStageArmP = 2.0
+    kSecondStageArmI = 0.0
+    kSecondStageArmD = 0.0
+
+    kSecondStageArmS = 0.0
+    kSecondStageArmV = 1.0
+    kSecondStageArmG = 0.16
 
     kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
     kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4

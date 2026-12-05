@@ -22,12 +22,13 @@ from constants import ArmConstants, ArmConstants
 class Arm(commands2.Subsystem):
     def __init__(self) -> None:
         super().__init__()
-        self._arm_motors: list[rev.SparkMax] = [] 
+        self._first_stage_arm_motors: list[rev.SparkMax] = [] 
+        self._second_stage_arm_motors: list[rev.SparkMax] = [] 
 
         for canID in ArmConstants.kFirstStageMotorIDs:
-            self._arm_motors.append(rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless))
+            self._first_stage_arm_motors.append(rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless))
         
-            #configuration
+            # configuration
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
             arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
@@ -38,136 +39,102 @@ class Arm(commands2.Subsystem):
             arm_config.encoder.velocityConversionFactor(
                 ArmConstants.kMotorPosistionConversionFactor
             )
-            self._arm_motors[-1].configure(
+            self._first_stage_arm_motors[-1].configure(
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
-                rev.PersistMode.kNoPersistParameters,)
-
-
-        self._absolute_encoder = self._arm_motors[0].getAbsoluteEncoder()
-
-        # Controllers
-        
-        self._first_stage_pid = ProfiledPIDControllerRadians(
-            ArmConstants.kFirstStageArmP,
-            ArmConstants.kFirstStageArmI,
-            ArmConstants.kFirstStageArmD,
-            TrapezoidProfileRadians.Constraints(
-                ArmConstants.kMaxAngularSpeed,
-                ArmConstants.kModuleMaxAngularAcceleration,
+                rev.PersistMode.kNoPersistParameters
             )
-        )
 
-        # The arm is limited to its range
-        # self._first_stage_pid.enableContinuousInput(-math.pi, math.pi)
-
-        self._first_stage_arm_feedforward = ArmFeedforward(
-            ArmConstants.kFirstStageArmS,
-            ArmConstants.kFirstStageArmG,
-            ArmConstants.kFirstStageArmV,
-        )
-
-        self._first_stage_pid.reset(self.getFirstStageAngle())
-
-        # Last commanded values, published for dashboard tuning.
-        self._last_pid_output = 0.0
-        self._last_ff_output = 0.0
-        self._last_voltage = 0.0
-
-        # Mechanism2d: green is where the arm is, red is where the profile
-        # wants it to be. Dimensions and the root position are in meters.
-        self._mechanism = wpilib.Mechanism2d(1.5, 1.0)
-        root = self._mechanism.getRoot("FirstStage", 0.25, 0.25)
-        self._arm_ligament = root.appendLigament(
-            "Arm",
-            ArmConstants.kFirstStageArmLengthMeters,
-            math.degrees(self.getFirstStageAngle()),
-            8,
-            wpilib.Color8Bit(0, 200, 0),
-        )
-        self._setpoint_ligament = root.appendLigament(
-            "Setpoint",
-            ArmConstants.kFirstStageArmLengthMeters,
-            math.degrees(self.getFirstStageAngle()),
-            2,
-            wpilib.Color8Bit(255, 80, 80),
-        )
-        wpilib.SmartDashboard.putData("Arm/Mechanism", self._mechanism)
-
+        for canID in ArmConstants.kSecondStageMotorIDs:
+            self._second_stage_arm_motors.append(rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless))
         
-    def setDesiredAngle(self, angle: float):
+            # configuration
+            arm_config = rev.SparkMaxConfig()
+            arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
+            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
+            arm_config.smartCurrentLimit(ModuleConstants.kDriveCurrentLimit)
+            arm_config.encoder.positionConversionFactor(
+                ArmConstants.kMotorPosistionConversionFactor
+            )
+            arm_config.encoder.velocityConversionFactor(
+                ArmConstants.kMotorPosistionConversionFactor
+            )
+            self._second_stage_arm_motors[-1].configure(
+                arm_config,
+                rev.ResetMode.kResetSafeParameters,
+                rev.PersistMode.kNoPersistParameters
+            )
+
+
+        self._first_stage_absolute_encoder = self._first_stage_arm_motors[0].getAbsoluteEncoder()
+        self._second_stage_absolute_encoder = self._second_stage_arm_motors[0].getAbsoluteEncoder()
+
+        # TODO: init controls
+        # TODO: init visualizer
+        
+    def setDesiredAngle(self, first_stage_angle: float, second_stage_angle: float) -> None:
         '''
         input angle radians
         
-        zero when arm is parallel to ground and facing front of the robot
+        First stage angle is zero when arm is parallel to ground and facing front of the robot. Positive if it raise.
+        Second stage angle is zero when arm is parallel with the first stage arm and is folded. Same positive direction with the measure of first stage angle.
         '''
+        pass
 
-        pid_output = self._first_stage_pid.calculate(self.getFirstStageAngle(), angle)
-
-        setpoint = self._first_stage_pid.getSetpoint()
-        ff_output = self._first_stage_arm_feedforward.calculate(
-            setpoint.position, setpoint.velocity
-        )
-
-        self._last_pid_output = pid_output
-        self._last_ff_output = ff_output
-        self._last_voltage = ff_output + pid_output
-        self._setVoltage(self._last_voltage)
-
-
-    def _setVoltage(self, voltage: float):
+    def _setVoltages(self, first_stage_voltage: float, second_stage_voltage):
         '''
-        set voltage for all motors powering the first stage of the arm
+        set voltage for motors powering the first and second stage of the arm
         '''
-        for motor in self._arm_motors:
-            motor.setVoltage(voltage)
+        for motor in self._first_stage_arm_motors:
+            motor.setVoltage(first_stage_voltage)
 
+        for motor in self._second_stage_arm_motors:
+            motor.setVoltage(second_stage_voltage)
+
+    # TODO: Need to change to support the second stage
     def publishTelemetry(self) -> None:
         '''
         publish first stage state and the Mechanism2d for dashboard tuning
         '''
-        angle = self.getFirstStageAngle()
-        setpoint = self._first_stage_pid.getSetpoint()
+        pass
+        # angle = self.getAngles()
+        # setpoint = self._first_stage_pid.getSetpoint()
 
-        # Green ligament = measured angle, red = profile setpoint.
-        self._arm_ligament.setAngle(math.degrees(angle))
-        self._setpoint_ligament.setAngle(math.degrees(setpoint.position))
+        # # Green ligament = measured angle, red = profile setpoint.
+        # self._arm_ligament.setAngle(math.degrees(angle))
+        # self._setpoint_ligament.setAngle(math.degrees(setpoint.position))
 
-        wpilib.SmartDashboard.putNumber("Arm/Angle (deg)", math.degrees(angle))
-        wpilib.SmartDashboard.putNumber(
-            "Arm/Setpoint (deg)", math.degrees(setpoint.position)
-        )
-        wpilib.SmartDashboard.putNumber(
-            "Arm/Velocity (rad/s)", self.getFirstStageVelocity()
-        )
-        wpilib.SmartDashboard.putNumber(
-            "Arm/Setpoint Velocity (rad/s)", setpoint.velocity
-        )
-        wpilib.SmartDashboard.putNumber("Arm/Voltage (V)", self._last_voltage)
-        wpilib.SmartDashboard.putNumber(
-            "Arm/PID Output (V)", self._last_pid_output
-        )
-        wpilib.SmartDashboard.putNumber("Arm/FF Output (V)", self._last_ff_output)
-        wpilib.SmartDashboard.putBoolean(
-            "Arm/At Goal", self._first_stage_pid.atGoal()
-        )
+        # wpilib.SmartDashboard.putNumber("Arm/Angle (deg)", math.degrees(angle))
+        # wpilib.SmartDashboard.putNumber(
+        #     "Arm/Setpoint (deg)", math.degrees(setpoint.position)
+        # )
+        # wpilib.SmartDashboard.putNumber(
+        #     "Arm/Velocity (rad/s)", self.getFirstStageVelocity()
+        # )
+        # wpilib.SmartDashboard.putNumber(
+        #     "Arm/Setpoint Velocity (rad/s)", setpoint.velocity
+        # )
+        # wpilib.SmartDashboard.putNumber("Arm/Voltage (V)", self._last_voltage)
+        # wpilib.SmartDashboard.putNumber(
+        #     "Arm/PID Output (V)", self._last_pid_output
+        # )
+        # wpilib.SmartDashboard.putNumber("Arm/FF Output (V)", self._last_ff_output)
+        # wpilib.SmartDashboard.putBoolean(
+        #     "Arm/At Goal", self._first_stage_pid.atGoal()
+        # )
 
-    def getFirstStageAngle(self):
+    def getAngles(self) -> tuple[float, float]:
         '''
-        return in radians
+        return (first stage angle, second stage angle) in radians
         '''
-        return self._absolute_encoder.getPosition() * ArmConstants.kAbsEncoderPosistionConversionFactor
+        angle1 = self._first_stage_absolute_encoder.getPosition() * ArmConstants.kAbsEncoderPosistionConversionFactor
+        angle2 = self._second_stage_absolute_encoder.getPosition() * ArmConstants.kAbsEncoderPosistionConversionFactor
+        return angle1, angle2
 
-    def getFirstStageVelocity(self):
-            '''
-            return in radians/s
-            '''
-            return self._absolute_encoder.getVelocity() * ArmConstants.kAbsEncoderVelocityConversionFactor
-
-    def getFirstStageMotors(self) -> list[rev.SparkMax]:
-        '''Return the first stage Spark MAX controllers (simulation access).'''
-        return self._arm_motors
-
-    def getFirstStagePid(self) -> ProfiledPIDControllerRadians:
-        '''Return the first stage profiled position controller.'''
-        return self._first_stage_pid
+    def getVelocities(self) -> tuple[float, float]:
+        '''
+        return (first stage velocity, second stage velocity) in radians/s
+        '''
+        omega1 = self._first_stage_absolute_encoder.getVelocity() * ArmConstants.kAbsEncoderVelocityConversionFactor
+        omega2 = self._second_stage_absolute_encoder.getVelocity() * ArmConstants.kAbsEncoderVelocityConversionFactor
+        return omega1, omega2

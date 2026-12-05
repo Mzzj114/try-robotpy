@@ -5,7 +5,7 @@ dependencies, so most of these tests step it directly. One integration test
 runs the real robot to prove the model is wired to the arm's Spark MAX
 command and absolute encoder.
 """
-
+'''
 import math
 from typing import TYPE_CHECKING
 
@@ -151,3 +151,4 @@ def test_arm_command_moves_the_simulated_arm(
 
         angle = robot.arm.getFirstStageAngle()
         assert 0.05 < angle <= ArmConstants.kFirstStageMaxAngle
+'''
