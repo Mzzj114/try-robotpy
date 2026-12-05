@@ -203,9 +203,13 @@ class PhysicsEngine:
 
         # First stage arm. The Spark MAX command is read from the first motor
         # and the resulting motion is written back to its absolute encoder.
-        self._arm_motor = robot.arm.getFirstStageMotors()[0]
-        self._arm_encoder_sim = rev.SparkAbsoluteEncoderSim(self._arm_motor)
-        self._arm_sim = _ArmSim()
+        # The arm is currently disabled in robot.py, and this model only
+        # covers one link, so skip it until the two-stage arm is wired back up.
+        self._arm_motor = None
+        if getattr(robot, "arm", None) is not None:
+            self._arm_motor = robot.arm.getFirstStageMotors()[0]
+            self._arm_encoder_sim = rev.SparkAbsoluteEncoderSim(self._arm_motor)
+            self._arm_sim = _ArmSim()
 
     def update_sim(self, now: float, tm_diff: float) -> None:
         """Called every simulation loop to advance physics.
@@ -238,9 +242,10 @@ class PhysicsEngine:
 
         # First stage arm: advance the rigid-body model with the voltage the
         # subsystem last commanded, then publish the new state to the encoder.
-        arm_voltage = self._arm_motor.get() * self._arm_motor.getBusVoltage()
-        self._arm_sim.update(arm_voltage, tm_diff)
-        self._arm_encoder_sim.setPosition(self._arm_sim.encoder_rotations)
-        self._arm_encoder_sim.setVelocity(
-            self._arm_sim.encoder_rotations_per_second
-        )
+        if self._arm_motor is not None:
+            arm_voltage = self._arm_motor.get() * self._arm_motor.getBusVoltage()
+            self._arm_sim.update(arm_voltage, tm_diff)
+            self._arm_encoder_sim.setPosition(self._arm_sim.encoder_rotations)
+            self._arm_encoder_sim.setVelocity(
+                self._arm_sim.encoder_rotations_per_second
+            )
