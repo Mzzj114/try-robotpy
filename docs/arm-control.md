@@ -471,27 +471,20 @@ uses the model to *cancel*, and then controls what is left.
 
 ---
 
-## 7. Level 3 sketch (for reference)
+## 7. Levels 3-5
 
-Only needed if the driver must command a tip position rather than joint
-angles.
+These are background only; nothing in this project uses them. They are
+covered in a separate document so this one stays focused on the control the
+arm actually runs:
 
-$$
-x = f(q),
-\qquad
-\dot{x} = J(q)\,\dot{q},
-\qquad
-F = K_{p,x}(x_d - x) + K_{d,x}(\dot{x}_d - \dot{x}),
-\qquad
-\tau = J^T F + G(q)
-$$
+- [`arm-control-advanced.md`](arm-control-advanced.md) -- task-space control,
+  QP/MPC, and learned policies, with their own equations and symbol table.
 
-Things this adds that Level 2 does not have:
-
-- $J(q)$ can be singular (arm fully extended), so $\dot{q} = J^{-1}\dot{x}$
-  blows up there.
-- IK has two branches; the controller must stay in one or the result jumps.
-- Reachable-region clamping is required.
+In one line each: Level 3 controls the tip instead of the joints (via the
+Jacobian), Level 4 solves a constrained optimization each tick instead of
+running a fixed control law, and Level 5 replaces the hand-written control
+law with a policy fitted from data. All three still need a joint-level servo
+(Level 1 or 2) underneath.
 
 ---
 
