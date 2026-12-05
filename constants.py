@@ -58,6 +58,8 @@ class DriveConstants:
 class ArmConstants:
     kFirstStageMotorIDs = [4, 5, 6]
     kFirstStageGearRatio = 1/60
+
+    # TODO: tune all gains below with the real robot or make realistic assumptions with sim
     
     kFirstStageArmP = 2.0
     kFirstStageArmI = 0.0
@@ -79,6 +81,7 @@ class ArmConstants:
     kSecondStageArmV = 1.0
     kSecondStageArmG = 0.16
 
+    # TODO: confirm on real arm; also confirm if 1st and 2nd stage have the same conversion factor
     kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
     kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4
 
@@ -87,22 +90,38 @@ class ArmConstants:
     kMaxAngularSpeed = 1.0 * math.pi  # rad/s
     kModuleMaxAngularAcceleration = 2.0 * math.pi
 
-    # First stage mechanism, used by the simulation model in physics.py.
-    # The arm is modelled as a uniform rod pivoting at one end, so its centre
-    # of mass is at half its length and its inertia is (1/3) * m * L^2.
+    # Mechanism mass properties, used by the two-link simulation in physics.py.
+    # Each link is modelled as a uniform rod: its centre of mass is at half its
+    # length and its inertia about that centre is (1/12) * m * L^2.
+    # TODO: replace the second stage numbers with the CAD mass properties.
     kFirstStageArmMassKg = 2.2
     kFirstStageArmLengthMeters = 0.686
+    kFirstStageArmCenterOfMassMeters = kFirstStageArmLengthMeters / 2.0
     kFirstStageArmInertiaKgMetersSquared = (
-        kFirstStageArmMassKg * kFirstStageArmLengthMeters**2 / 3.0
+        kFirstStageArmMassKg * kFirstStageArmLengthMeters**2 / 12.0
     )
     kFirstStageArmEfficiency = 0.85
     kFirstStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the pivot
+
+    kSecondStageArmMassKg = 2.0
+    kSecondStageArmLengthMeters = 0.4
+    kSecondStageArmCenterOfMassMeters = kSecondStageArmLengthMeters / 2.0
+    kSecondStageArmInertiaKgMetersSquared = (
+        kSecondStageArmMassKg * kSecondStageArmLengthMeters**2 / 12.0
+    )
+    kSecondStageArmEfficiency = 0.85
+    kSecondStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the elbow
 
     # Mechanical travel, in radians from horizontal. One encoder turn maps to
     # kAbsEncoderPosistionConversionFactor radians of arm travel, so the real
     # arm must stay below the wrap point (or the encoder needs a zero offset).
     kFirstStageMinAngle = 0.0
     kFirstStageMaxAngle = math.pi / 2.0
+
+    # TODO: placeholder second stage travel; measure it from the CAD and keep
+    # the span under the absolute encoder's wrap point.
+    kSecondStageMinAngle = -math.pi / 2.0
+    kSecondStageMaxAngle = math.pi / 2.0
 
 class ModuleConstants:
     """Per-module constants (Spark MAX CAN IDs, PID gains, offsets)."""

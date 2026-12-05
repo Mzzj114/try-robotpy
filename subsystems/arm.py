@@ -155,7 +155,47 @@ class Arm(commands2.Subsystem):
         self._second_stage_last_ff = 0.0
         self._second_stage_last_voltage = 0.0
 
-        # TODO: Mechanism2d with two ligaments once the geometry is measured.
+        # Mechanism2d: green is where the arm is, red is where the profiles
+        # want it. A child ligament's angle is measured relative to its parent,
+        # which is exactly how theta2 is defined, so the drawn angles are the
+        # joint angles with no conversion. Dimensions are in meters.
+        first_stage_angle, second_stage_angle = self.getAngles()
+
+        self._mechanism = wpilib.Mechanism2d(2.0, 2.0)
+        self._mechanism_root = self._mechanism.getRoot("Arm", 0.5, 0.3)
+
+        self._first_stage_ligament = self._mechanism_root.appendLigament(
+            "First Stage",
+            ArmConstants.kFirstStageArmLengthMeters,
+            math.degrees(first_stage_angle),
+            8,
+            wpilib.Color8Bit(0, 200, 0),
+        )
+        self._second_stage_ligament = self._first_stage_ligament.appendLigament(
+            "Second Stage",
+            ArmConstants.kSecondStageArmLengthMeters,
+            math.degrees(second_stage_angle),
+            8,
+            wpilib.Color8Bit(0, 200, 0),
+        )
+
+        self._first_stage_setpoint_ligament = self._mechanism_root.appendLigament(
+            "First Stage Setpoint",
+            ArmConstants.kFirstStageArmLengthMeters,
+            math.degrees(first_stage_angle),
+            2,
+            wpilib.Color8Bit(255, 80, 80),
+        )
+        self._second_stage_setpoint_ligament = (
+            self._first_stage_setpoint_ligament.appendLigament(
+                "Second Stage Setpoint",
+                ArmConstants.kSecondStageArmLengthMeters,
+                math.degrees(second_stage_angle),
+                2,
+                wpilib.Color8Bit(255, 80, 80),
+            )
+        )
+        wpilib.SmartDashboard.putData("Arm/Mechanism", self._mechanism)
 
     def setDesiredAngle(
         self, first_stage_angle: float, second_stage_angle: float
@@ -230,14 +270,22 @@ class Arm(commands2.Subsystem):
 
     def publishTelemetry(self) -> None:
         """
-        publish both stages' state for dashboard tuning
-
-        No Mechanism2d yet: the link geometry has not been measured.
+        publish both stages' state, the profile setpoints, and the Mechanism2d
         """
         first_stage_angle, second_stage_angle = self.getAngles()
         first_stage_velocity, second_stage_velocity = self.getVelocities()
         first_stage_setpoint = self._first_stage_pid.getSetpoint()
         second_stage_setpoint = self._second_stage_pid.getSetpoint()
+
+        # Green ligaments follow the measured pose, red the profile setpoints.
+        self._first_stage_ligament.setAngle(math.degrees(first_stage_angle))
+        self._second_stage_ligament.setAngle(math.degrees(second_stage_angle))
+        self._first_stage_setpoint_ligament.setAngle(
+            math.degrees(first_stage_setpoint.position)
+        )
+        self._second_stage_setpoint_ligament.setAngle(
+            math.degrees(second_stage_setpoint.position)
+        )
 
         joints = (
             (
