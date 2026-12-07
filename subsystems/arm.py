@@ -57,6 +57,13 @@ class Arm(commands2.Subsystem):
         super().__init__()
         self._first_stage_arm_motors: list[rev.SparkMax] = []
         self._second_stage_arm_motors: list[rev.SparkMax] = []
+        self._grabbermotor: rev.SparkMax = rev.SparkMax()
+
+        grabberConfig = rev.SparkBaseConfig()
+        grabberConfig.inverted(ArmConstants.kInvertGrabberMotor)
+
+        self._grabbermotor.configure(grabberConfig, 
+                                     rev.ResetMode.kResetSafeParameters, rev.PersistMode.kNoPersistParameters,)
 
         for canID in ArmConstants.kFirstStageMotorIDs:
             self._first_stage_arm_motors.append(
@@ -196,6 +203,7 @@ class Arm(commands2.Subsystem):
             )
         )
         wpilib.SmartDashboard.putData("Arm/Mechanism", self._mechanism)
+
 
     def setDesiredAngle(
         self, first_stage_angle: float, second_stage_angle: float
@@ -380,3 +388,9 @@ class Arm(commands2.Subsystem):
     def getSecondStagePid(self) -> ProfiledPIDControllerRadians:
         """Return the second stage profiled position controller."""
         return self._second_stage_pid
+
+    def grabGamePiece(self) -> commands2.Command:
+        return commands2.StartEndCommand(onInit=lambda: self._grabbermotor.set(1), onEnd=lambda: self._grabbermotor.set(0)).withTimeout(1.0)
+    
+    def releaseGamePiece(self) -> commands2.Command:
+            return commands2.StartEndCommand(onInit=lambda: self._grabbermotor.set(-1), onEnd=lambda: self._grabbermotor.set(0)).withTimeout(1.0)
