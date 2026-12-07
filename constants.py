@@ -58,6 +58,7 @@ class DriveConstants:
 class ArmConstants:
     kFirstStageMotorIDs = [4, 5, 6]
     kFirstStageGearRatio = 1/60
+    kGrabberGearRatio= 7/24
 
     # TODO: tune all gains below with the real robot or make realistic assumptions with sim
     
@@ -80,6 +81,10 @@ class ArmConstants:
     kSecondStageArmS = 0.0
     kSecondStageArmV = 1.0
     kSecondStageArmG = 0.16
+
+
+    kGrabberCanID = 10
+    kInvertGrabberMotor = False
 
     # TODO: confirm on real arm; also confirm if 1st and 2nd stage have the same conversion factor
     kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
@@ -122,6 +127,7 @@ class ArmConstants:
     # the span under the absolute encoder's wrap point.
     kSecondStageMinAngle = -math.pi / 2.0
     kSecondStageMaxAngle = math.pi / 2.0
+
 
 class ModuleConstants:
     """Per-module constants (Spark MAX CAN IDs, PID gains, offsets)."""
