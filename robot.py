@@ -48,6 +48,8 @@ class Robot(commands2.TimedCommandRobot):
         # self.configureSysidKeybinds()
         self.steering_sysid = SteeringSysIdCommands(self.swerve)
 
+        # TODO: register named commands for path planner auto
+        # See https://pathplanner.dev/pplib-named-commands.html
         
         self.configureKeybinds()
 
@@ -116,12 +118,12 @@ class Robot(commands2.TimedCommandRobot):
 
         self.driver_controller.a().whileTrue(
             commands2.RepeatCommand(commands2.InstantCommand(
-                lambda: self.arm.setDesiredAngle(degreesToRadians(45), degreesToRadians(-45))
+                lambda: self.arm.setDesiredAngle(degreesToRadians(35), degreesToRadians(-45))
             ))
         )
         self.driver_controller.a().whileFalse(
             commands2.RepeatCommand(commands2.InstantCommand(
-                lambda: self.arm.setDesiredAngle(degreesToRadians(90), degreesToRadians(0))
+                lambda: self.arm.setDesiredAngle(degreesToRadians(90), degreesToRadians(-90))
             ))
         )
 
