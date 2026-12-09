@@ -104,6 +104,15 @@ that are shared are tracked (`elastic-layout.json`, `networktables.json`).
   subsystem is the single owner of PathPlanner configuration.
 - `SwerveDrive.periodic` refreshes each CANcoder once, updates the pose
   estimator, fuses vision, and updates the `Field2d` visualization every loop.
+- `Arm.periodic` owns the arm control loop: it advances both profiled PIDs,
+  adds the two-link gravity feedforward, and writes voltage every tick.
+  Commands only move the goal (`setGoal`), and `goTo`/`extendArm`/`retractArm`
+  end on `atGoal`. Do not move that loop into a default command — any command
+  requiring the arm would preempt it and freeze the arm on a stale voltage.
+- PathPlanner named commands are registered in `robotInit` **before**
+  `getArmAuto()`. PathPlanner resolves names while parsing the `.auto` file
+  inside `PathPlannerAuto.__init__`, and a missing name is only a warning, so
+  registering late silently drops steps from an auto.
 - Dashboard telemetry is deliberately slower than control:
   `publishTelemetry` runs at 10 Hz and `publishSlowTelemetry` at 1 Hz through
   `addPeriodic`. Keep new high-rate work out of these paths.

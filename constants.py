@@ -128,6 +128,22 @@ class ArmConstants:
     kSecondStageMinAngle = -math.pi / 2.0
     kSecondStageMaxAngle = math.pi / 2.0
 
+    # Preset joint poses as (first stage, second stage) in radians. Hardcoded
+    # from the old teleop bindings; retune once the mechanism is measured.
+    kExtendPoseRadians = (math.radians(35.0), math.radians(-45.0))
+    kStowPoseRadians = (math.radians(90.0), math.radians(-90.0))
+
+    # A joint counts as "arrived" within this distance of its goal. This is
+    # the window a goTo command ends on, so it decides how exact a pose is.
+    kArrivalToleranceRadians = math.radians(3.0)
+
+    # Safety net for a blocked move: a goTo command gives up after this long,
+    # so an arm that cannot reach its goal can never hang an autonomous.
+    kMoveTimeoutSeconds = 3.0
+
+    # How long the gripper runs per grab/release, before its command ends.
+    kGrabberTimeoutSeconds = 1.0
+
 
 class ModuleConstants:
     """Per-module constants (Spark MAX CAN IDs, PID gains, offsets)."""
@@ -231,7 +247,7 @@ class AutoConstants:
     """PathPlanner autonomous configuration."""
 
     # Name of the auto routine stored in deploy/pathplanner/autos.
-    kAutoName = "New Auto"
+    kAutoName = "Arm Auto"
 
     # Path names (without the .path extension) used by the live PID tuning
     # commands in commands/tune_path_pid.py.
@@ -257,6 +273,10 @@ class AutoConstants:
 
     # Pose the X button drives to, using the blue-alliance field origin.
     kDriveToOriginPose = Pose2d(0.0, 0.0, Rotation2d(math.pi))
+
+    # Where "Arm Auto Path 1" ends (deploy/pathplanner/paths). The "Align"
+    # named command closes the last few centimetres the path follower leaves.
+    kArmAlignPose = Pose2d(1.66, -0.5, Rotation2d.fromDegrees(-90.0))
 
 
 class OIConstants:

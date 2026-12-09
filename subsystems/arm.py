@@ -8,6 +8,10 @@ The feedforward predicts the torque the motion needs and the profiled PID
 corrects the residual. Each loop runs here on the roboRIO and outputs a
 voltage; the Spark MAX onboard controller is not used.
 
+The loop runs in `periodic()` at the scheduler rate, so it keeps running no
+matter which command owns the arm. Commands move the arm by calling
+`setGoal()`, and finish by waiting for `atGoal()`.
+
 The gravity term is the two-link model, so the shoulder feedforward depends
 on the elbow angle and vice versa:
 
@@ -150,10 +154,20 @@ class Arm(commands2.Subsystem):
             ArmConstants.kSecondStageArmV,
         )
 
+        # Tolerance for "the arm is there". atGoal() reports on the goal, not
+        # the profile setpoint, so this is the arrival window a goTo command
+        # ends on.
+        self._first_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
+        self._second_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
+
         # Start the profiles where the arm actually is, so the first command
         # does not try to run a profile from a stale zero.
         self._first_stage_pid.reset(self.getAngles()[0])
         self._second_stage_pid.reset(self.getAngles()[1])
+
+        # Where the arm is trying to be. Seeded from the measured pose so the
+        # first control tick holds the arm instead of driving to a stale zero.
+        self._goal: tuple[float, float] = self.getAngles()
 
         # Last commanded values, kept for dashboard tuning.
         self._first_stage_last_pid = 0.0
@@ -206,13 +220,14 @@ class Arm(commands2.Subsystem):
         wpilib.SmartDashboard.putData("Arm/Mechanism", self._mechanism)
 
 
-    def setDesiredAngle(
+    def setGoal(
         self, first_stage_angle: float, second_stage_angle: float
     ) -> None:
-        """Drive both joints toward the requested angles.
+        """Set where both joints should go. ``periodic`` drives them there.
 
-        Call this every loop (e.g. from a RepeatCommand); the profile and the
-        controllers advance once per call.
+        This only stores the goal; it commands no voltage. Angles outside the
+        mechanical travel are clamped, so a bad constant moves the arm to a
+        limit instead of through it.
 
         :param first_stage_angle: desired theta1 in radians. Zero is the arm
             horizontal and facing front of the robot; positive raises it.
@@ -220,13 +235,74 @@ class Arm(commands2.Subsystem):
             first stage. Zero means the second stage is folded parallel to the
             first stage; positive follows the first stage's direction.
         """
+        self._goal = (
+            min(
+                max(first_stage_angle, ArmConstants.kFirstStageMinAngle),
+                ArmConstants.kFirstStageMaxAngle,
+            ),
+            min(
+                max(second_stage_angle, ArmConstants.kSecondStageMinAngle),
+                ArmConstants.kSecondStageMaxAngle,
+            ),
+        )
+
+        # Push the goal into the profiled controllers. The profiles are what
+        # generate the motion, so a goal that only lands in self._goal would
+        # never move the arm.
+        self._first_stage_pid.setGoal(self._goal[0])
+        self._second_stage_pid.setGoal(self._goal[1])
+
+    def atGoal(self) -> bool:
+        """True when both joints are within the arrival tolerance of the goal."""
+        return self._first_stage_pid.atGoal() and self._second_stage_pid.atGoal()
+
+    def goTo(
+        self, first_stage_angle: float, second_stage_angle: float
+    ) -> commands2.Command:
+        """Command that drives the arm to a pose and ends when it arrives.
+
+        The control loop lives in ``periodic``, so this command only sets the
+        goal: it executes nothing. It requires the arm so nothing else can
+        re-goal it mid-move, and it ends on ``atGoal`` or the safety timeout.
+        """
+        return commands2.FunctionalCommand(
+            lambda: self.setGoal(first_stage_angle, second_stage_angle),
+            lambda: None,
+            lambda _: None,
+            self.atGoal,
+            self,
+        ).withTimeout(ArmConstants.kMoveTimeoutSeconds)
+
+    def periodic(self) -> None:
+        """Run the arm control loop once per scheduler tick.
+
+        This is the only place that commands arm voltage, and the scheduler
+        calls it every tick no matter which command (if any) owns the arm.
+        Putting the loop in a default command instead would let any command
+        requiring the arm preempt it, which stops the loop and leaves the arm
+        on a stale voltage mid-move.
+        """
+        if not wpilib.DriverStation.isEnabled():
+            # Park the profiles on the measured pose while disabled: no
+            # voltage, no setpoint windup, and the first tick after enable
+            # profiles from where the arm actually is instead of jumping to a
+            # setpoint that moved on without it.
+            first_stage_angle, second_stage_angle = self.getAngles()
+            self._first_stage_pid.reset(first_stage_angle)
+            self._second_stage_pid.reset(second_stage_angle)
+            return
+
+        self._runControlLoop()
+
+    def _runControlLoop(self) -> None:
+        """One control tick toward ``_goal``: profile, feedforward, feedback."""
         first_stage_angle_now, second_stage_angle_now = self.getAngles()
 
         first_stage_pid_output = self._first_stage_pid.calculate(
-            first_stage_angle_now, first_stage_angle
+            first_stage_angle_now
         )
         second_stage_pid_output = self._second_stage_pid.calculate(
-            second_stage_angle_now, second_stage_angle
+            second_stage_angle_now
         )
 
         # Feedforward is evaluated at the profile's setpoint (position and
@@ -346,6 +422,8 @@ class Arm(commands2.Subsystem):
             wpilib.SmartDashboard.putNumber(f"Arm/{name} FF Output (V)", ff_output)
             wpilib.SmartDashboard.putBoolean(f"Arm/{name} At Goal", at_goal)
 
+        wpilib.SmartDashboard.putNumber("Arm/Grabber Motor Velocity (rpm)", self._grabbermotor.getEncoder().getVelocity())
+
     def getAngles(self) -> tuple[float, float]:
         """
         return (first stage angle, second stage angle) in radians
@@ -391,13 +469,25 @@ class Arm(commands2.Subsystem):
         return self._second_stage_pid
 
     def grabGamePiece(self) -> commands2.Command:
-        return commands2.StartEndCommand(onInit=lambda: self._grabbermotor.set(1), onEnd=lambda: self._grabbermotor.set(0)).withTimeout(1.0)
+        """Run the gripper inward, then stop. Ends on the grabber timeout."""
+        return commands2.StartEndCommand(
+            lambda: self._grabbermotor.set(1),
+            lambda: self._grabbermotor.set(0),
+            self,
+        ).withTimeout(ArmConstants.kGrabberTimeoutSeconds)
     
     def releaseGamePiece(self) -> commands2.Command:
-            return commands2.StartEndCommand(onInit=lambda: self._grabbermotor.set(-1), onEnd=lambda: self._grabbermotor.set(0)).withTimeout(1.0)
+        """Run the gripper outward, then stop. Ends on the grabber timeout."""
+        return commands2.StartEndCommand(
+            lambda: self._grabbermotor.set(-1),
+            lambda: self._grabbermotor.set(0),
+            self,
+        ).withTimeout(ArmConstants.kGrabberTimeoutSeconds)
 
     def extendArm(self) -> commands2.Command:
-        pass
+        """Drive to the extend pose and end when the arm arrives."""
+        return self.goTo(*ArmConstants.kExtendPoseRadians)
 
     def retractArm(self) -> commands2.Command:
-        pass
+        """Drive to the stow pose and end when the arm arrives."""
+        return self.goTo(*ArmConstants.kStowPoseRadians)
