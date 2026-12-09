@@ -86,6 +86,11 @@ class ArmConstants:
     kGrabberCanID = 10
     kInvertGrabberMotor = False
 
+    # Simulated free speed used by physics.py to turn the grabber's commanded
+    # duty into an encoder velocity. It only affects the dashboard readout, so
+    # a plausible placeholder is enough until the real motor is known.
+    kGrabberFreeSpeedRpm = 6000.0
+
     # TODO: confirm on real arm; also confirm if 1st and 2nd stage have the same conversion factor
     kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
     kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4

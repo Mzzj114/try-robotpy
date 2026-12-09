@@ -460,6 +460,10 @@ class Arm(commands2.Subsystem):
         """Return the second stage Spark MAX controllers (simulation access)."""
         return self._second_stage_arm_motors
 
+    def getGrabberMotor(self) -> rev.SparkMax:
+        """Return the grabber Spark MAX controller (simulation access)."""
+        return self._grabbermotor
+
     def getFirstStagePid(self) -> ProfiledPIDControllerRadians:
         """Return the first stage profiled position controller."""
         return self._first_stage_pid

@@ -9,6 +9,10 @@ The arm is modelled as two coupled rigid links: commanded motor voltage makes
 torque through each gearbox, the coupled inertia, gravity and damping resist
 it, and the resulting joint angles and velocities are written back to the two
 absolute encoders.
+
+The grabber has no model. Its encoder simply mirrors the commanded duty at
+ArmConstants.kGrabberFreeSpeedRpm so the dashboard can show it spinning
+before the mechanism is built.
 """
 
 import math
@@ -333,6 +337,11 @@ class PhysicsEngine:
         )
         self._arm_sim = _ArmSim()
 
+        # Grabber: no mechanism model. Its encoder just mirrors the commanded
+        # duty so the dashboard shows whether it would be spinning.
+        self._grabber_motor = robot.arm.getGrabberMotor()
+        self._grabber_encoder_sim = rev.SparkRelativeEncoderSim(self._grabber_motor)
+
     def update_sim(self, now: float, tm_diff: float) -> None:
         """Called every simulation loop to advance physics.
 
@@ -340,7 +349,18 @@ class PhysicsEngine:
             now: Current simulation time in seconds.
             tm_diff: Time elapsed since the last call in seconds.
         """
-        if not wpilib.DriverStation.isEnabled():
+        enabled = wpilib.DriverStation.isEnabled()
+
+        # The grabber has no mechanism to integrate, so one sim step is enough:
+        # turn the commanded duty into a motor speed. Zero it while disabled
+        # because commands stop then and a stale readout would look like spin.
+        self._grabber_encoder_sim.setVelocity(
+            self._grabber_motor.get() * ArmConstants.kGrabberFreeSpeedRpm
+            if enabled
+            else 0.0
+        )
+
+        if not enabled:
             return
 
         swerve = self.robot.swerve
