@@ -19,6 +19,7 @@ term, so it is constructed with kG = 0 and the gravity voltage is added here.
 """
 
 import math
+from typing import Callable
 
 import commands2
 import rev
@@ -57,7 +58,7 @@ class Arm(commands2.Subsystem):
         super().__init__()
         self._first_stage_arm_motors: list[rev.SparkMax] = []
         self._second_stage_arm_motors: list[rev.SparkMax] = []
-        self._grabbermotor: rev.SparkMax = rev.SparkMax()
+        self._grabbermotor: rev.SparkMax = rev.SparkMax(ArmConstants.kGrabberCanID, rev.SparkLowLevel.MotorType.kBrushless)
 
         grabberConfig = rev.SparkBaseConfig()
         grabberConfig.inverted(ArmConstants.kInvertGrabberMotor)
@@ -394,3 +395,9 @@ class Arm(commands2.Subsystem):
     
     def releaseGamePiece(self) -> commands2.Command:
             return commands2.StartEndCommand(onInit=lambda: self._grabbermotor.set(-1), onEnd=lambda: self._grabbermotor.set(0)).withTimeout(1.0)
+
+    def extendArm(self) -> commands2.Command:
+        pass
+
+    def retractArm(self) -> commands2.Command:
+        pass

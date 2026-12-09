@@ -20,7 +20,7 @@ import wpilib
 from phoenix6.configs import CANcoderConfiguration, MagnetSensorConfigs
 from phoenix6.hardware import CANcoder
 from phoenix6.signals import SensorDirectionValue
-from phoenix6.status_signal import BaseStatusSignal
+from phoenix6.base_status_signal import BaseStatusSignal
 from wpimath.controller import (
     PIDController,
     ProfiledPIDControllerRadians,
