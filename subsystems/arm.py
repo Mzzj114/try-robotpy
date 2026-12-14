@@ -125,12 +125,11 @@ class Arm(commands2.Subsystem):
         # mounted to measure link 2's absolute angle in the robot base frame
         # (theta1 + theta2), so getAngles()/getVelocities() subtract the first
         # stage to expose the relative elbow angle theta2.
-        self._first_stage_absolute_encoder = (
-            self._first_stage_arm_motors[0].getAbsoluteEncoder()
-        )
-        self._second_stage_absolute_encoder = (
-            self._second_stage_arm_motors[0].getAbsoluteEncoder()
-        )
+        # We instantiate the absolute encoders as if they were primary encoders of 2 brushed motors;
+        # We do this becuase we don't have alternate encoder adapters.
+        # See https://docs.revrobotics.com/rev-crossover-products/sensors/tbe/v1/application-examples#brushed-motors
+        self._first_stage_absolute_encoder = rev.SparkMax(ArmConstants.kFirstStageAbsEncoderID, rev.SparkLowLevel.MotorType.kBrushed).getEncoder()
+        self._second_stage_absolute_encoder = rev.SparkMax(ArmConstants.kSecondStageAbsEncoderID, rev.SparkLowLevel.MotorType.kBrushed).getEncoder()
 
         # Controllers. Both joints share the same motion profile limits; give
         # the elbow its own constraints if it turns out slower in practice.

@@ -57,6 +57,7 @@ class DriveConstants:
 
 class ArmConstants:
     kFirstStageMotorIDs = [4, 5, 6]
+    kFirstStageAbsEncoderID = 14
     kFirstStageGearRatio = 1/60
     kGrabberGearRatio= 7/24
 
@@ -72,6 +73,7 @@ class ArmConstants:
     kFirstStageArmG2 = 0.2
 
     kSecondStageMotorIDs = [7, 8, 9]
+    kSecondStageAbsEncoderID = 17
     kSecondStageGearRatio = 1/60
     
     kSecondStageArmP = 2.0
