@@ -68,8 +68,8 @@ class ArmConstants:
 
     kFirstStageArmS = 0.0
     kFirstStageArmV = 1.0
-    kFirstStageArmG1 = 0.16
-    kFirstStageArmG2 = 0.16
+    kFirstStageArmG1 = 0.2
+    kFirstStageArmG2 = 0.2
 
     kSecondStageMotorIDs = [7, 8, 9]
     kSecondStageGearRatio = 1/60
@@ -80,7 +80,7 @@ class ArmConstants:
 
     kSecondStageArmS = 0.0
     kSecondStageArmV = 1.0
-    kSecondStageArmG = 0.16
+    kSecondStageArmG = 0.2
 
 
     kGrabberCanID = 10
@@ -92,6 +92,10 @@ class ArmConstants:
     kGrabberFreeSpeedRpm = 6000.0
 
     # TODO: confirm on real arm; also confirm if 1st and 2nd stage have the same conversion factor
+    # The first-stage encoder reads theta1 from horizontal. The mounted
+    # second-stage encoder reads the absolute angle of link 2 with respect to
+    # the robot base (theta1 + theta2); Arm.getAngles()/getVelocities()
+    # subtract the first stage to get the relative elbow angle/velocity.
     kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
     kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4
 
@@ -122,19 +126,23 @@ class ArmConstants:
     kSecondStageArmEfficiency = 0.85
     kSecondStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the elbow
 
-    # Mechanical travel, in radians from horizontal. One encoder turn maps to
-    # kAbsEncoderPosistionConversionFactor radians of arm travel, so the real
-    # arm must stay below the wrap point (or the encoder needs a zero offset).
+    # Mechanical joint travel, in radians. First stage theta1 is measured from
+    # horizontal; second stage limits bound the relative elbow angle theta2
+    # (relative to link 1), not the base-absolute encoder reading. One encoder
+    # turn maps to kAbsEncoderPosistionConversionFactor radians of arm travel,
+    # so the real arm must stay below the wrap point (or the encoder needs a
+    # zero offset).
     kFirstStageMinAngle = 0.0
     kFirstStageMaxAngle = math.pi / 2.0
 
     # TODO: placeholder second stage travel; measure it from the CAD and keep
-    # the span under the absolute encoder's wrap point.
+    # the absolute encoder readings inside the wrap range, not just theta2.
     kSecondStageMinAngle = -math.pi / 2.0
     kSecondStageMaxAngle = math.pi / 2.0
 
-    # Preset joint poses as (first stage, second stage) in radians. Hardcoded
-    # from the old teleop bindings; retune once the mechanism is measured.
+    # Preset joint poses as (first stage theta1, relative second stage theta2)
+    # in radians. Hardcoded from the old teleop bindings; retune once the
+    # mechanism is measured.
     kExtendPoseRadians = (math.radians(35.0), math.radians(-45.0))
     kStowPoseRadians = (math.radians(90.0), math.radians(-90.0))
 

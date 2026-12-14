@@ -232,6 +232,7 @@ recordings/
 # frc / robotics
 simgui*
 ctre_sim/
+docs/cad/*.step
 
 # WPILib data logs
 logs/

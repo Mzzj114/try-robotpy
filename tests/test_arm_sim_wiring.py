@@ -13,12 +13,45 @@ import math
 from typing import TYPE_CHECKING
 
 import pytest
+import rev
 
 from constants import ArmConstants
 
 if TYPE_CHECKING:
     from pyfrc.test_support.controller import TestController
     from robot import Robot
+
+
+def test_second_stage_encoder_is_read_as_a_relative_joint_angle(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """The second-stage encoder measures absolute link 2 angle, not elbow angle.
+
+    Writing 45 degrees on the shoulder and 72 degrees absolute on link 2 must
+    read back as a 27 degree elbow joint angle, with the velocities likewise
+    differenced.
+    """
+    with control.run_robot():
+        first_encoder = rev.SparkAbsoluteEncoderSim(
+            robot.arm.getFirstStageMotors()[0]
+        )
+        second_encoder = rev.SparkAbsoluteEncoderSim(
+            robot.arm.getSecondStageMotors()[0]
+        )
+        first_encoder.setPosition(0.5)
+        first_encoder.setVelocity(2.0)
+        second_encoder.setPosition(0.8)
+        second_encoder.setVelocity(5.0)
+
+        first_angle, second_angle = robot.arm.getAngles()
+        first_velocity, second_velocity = robot.arm.getVelocities()
+
+        conversion = ArmConstants.kAbsEncoderPosistionConversionFactor
+        velocity_conversion = ArmConstants.kAbsEncoderVelocityConversionFactor
+        assert first_angle == pytest.approx(0.5 * conversion)
+        assert second_angle == pytest.approx((0.8 - 0.5) * conversion)
+        assert first_velocity == pytest.approx(2.0 * velocity_conversion)
+        assert second_velocity == pytest.approx((5.0 - 2.0) * velocity_conversion)
 
 
 def test_goal_moves_the_simulated_arm_with_no_command(

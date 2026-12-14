@@ -43,6 +43,20 @@ $$
 - $\theta_2 = 0$: upper link collinear with the lower link (arm straight).
 - $\theta_2 = \pi/2$: upper link bent $90^\circ$ CCW from the lower link.
 
+**Sensor convention.** The shoulder's absolute encoder reads $\theta_1$
+directly. The mounted second-stage absolute encoder reads the absolute angle
+of link 2 with respect to the robot base:
+
+$$
+\phi_2 = \theta_1 + \theta_2
+$$
+
+The subsystem therefore derives the elbow joint angle as
+$\theta_2 = \phi_2 - \theta_1$, and subtracts $\dot{\theta}_1$ from the
+second-stage encoder's absolute angular velocity. The rest of this document
+uses $\theta_2$, the relative elbow joint coordinate, because that is what the
+rigid-body model and joint-space control require.
+
 **Naming collision note.** Robotics literature uses $g(q)$ for the gravity
 torque vector *and* $g$ for gravitational acceleration. This document uses:
 
@@ -60,7 +74,7 @@ $$
 
 | Space | Coordinates | What it is |
 |---|---|---|
-| Joint space | $q = [\theta_1,\ \theta_2]$ | What the motors and encoders measure |
+| Joint space | $q = [\theta_1,\ \theta_2]$ | Joint coordinates; $\theta_2$ is derived from the base-absolute second-stage encoder reading $\phi_2 = \theta_1 + \theta_2$ |
 | Task space | $x = [x_{\text{tip}},\ y_{\text{tip}}]$ | Where the end of the arm is |
 
 Forward kinematics maps joint space to task space:
@@ -101,6 +115,7 @@ Read it as four separate physical effects adding up:
 | $q$ | rad | Joint position vector $[\theta_1, \theta_2]$ |
 | $\theta_1$ | rad | Shoulder angle from horizontal, CCW positive |
 | $\theta_2$ | rad | Elbow angle relative to link 1, CCW positive |
+| $\phi_2$ | rad | Absolute angle of link 2 with respect to the robot base, $\phi_2 = \theta_1 + \theta_2$; what the mounted second-stage encoder measures |
 | $\dot{q}$ | rad/s | Joint velocity vector $[\dot{\theta}_1, \dot{\theta}_2]$ |
 | $\dot{\theta}_1$ | rad/s | Shoulder angular velocity |
 | $\dot{\theta}_2$ | rad/s | Elbow angular velocity (relative to link 1) |
@@ -494,7 +509,7 @@ law with a policy fitted from data. All three still need a joint-level servo
 |---|---|
 | Control loop at 50 Hz on the roboRIO, in Python | Fine for Level 1 and 2 on a slow arm; no high-rate inner loop |
 | Spark MAX driven by voltage, no torque sensor | Level 2 needs the $\tau \to V$ conversion above |
-| Absolute encoder per joint, at the base of the chain | Measures the motor side; backlash appears as tip error |
+| Absolute encoders at the base of the chain | Shoulder reads $\theta_1$; elbow encoder reads link 2's base-absolute angle $\phi_2 = \theta_1 + \theta_2$, so software subtracts $\theta_1$. Both measure the motor side, so backlash appears as tip error |
 | Chain-driven elbow from a base motor | Reaction torque passes into the shoulder structure |
 | Masses and lengths only known from CAD | Model will be approximate; expect to trim the gains |
 | No force or torque sensing | Impedance control is out of reach; voltage-domain PD only |

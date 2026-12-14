@@ -226,8 +226,10 @@ relative to this arm.
 ### 2.10 Why it does not fit this robot
 
 - $J(q)$ uses the true joint angles. The elbow encoder sits at the base of the
-  chain, so it measures the motor side; backlash puts the real tip somewhere
-  else and no task-space math can recover it.
+  chain and reports link 2's absolute angle with respect to the robot base, so
+  software subtracts the shoulder angle; it still measures the motor side, so
+  backlash puts the real tip somewhere else and no task-space math can recover
+  it.
 - No force or torque sensing, so impedance is blind.
 - The driver interface would have to change from "angle presets" to a
   tip-velocity stick, which is more to tune and to explain.

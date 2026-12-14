@@ -18,6 +18,12 @@ on the elbow angle and vice versa:
     V1_gravity = kGa*cos(theta1) + kGb*cos(theta1 + theta2)
     V2_gravity = kG *cos(theta1 + theta2)
 
+Hardware angle convention: the first-stage absolute encoder reads theta1, but
+the mounted second-stage encoder reads the absolute angle of link 2 with
+respect to the robot base, phi2 = theta1 + theta2. `getAngles()` and
+`getVelocities()` subtract the first stage so the rest of the subsystem works
+in the relative elbow coordinate theta2 used by the model and Mechanism2d.
+
 `wpimath.controller.ArmFeedforward` can only express a single kG*cos(angle)
 term, so it is constructed with kG = 0 and the gravity voltage is added here.
 """
@@ -41,7 +47,8 @@ def gravity_voltages(
 
     :param first_stage_angle: theta1 in radians, 0 = horizontal, CCW positive.
     :param second_stage_angle: theta2 in radians relative to link 1, 0 means
-        the upper link is collinear with the lower link.
+        the upper link is collinear with the lower link. This is the derived
+        joint angle, not the raw base-absolute second-stage encoder reading.
     :return: (first stage, second stage) gravity feedforward voltages, in
         volts. Sign matches a positive voltage raising the link.
     """
@@ -114,6 +121,10 @@ class Arm(commands2.Subsystem):
                 rev.PersistMode.kNoPersistParameters,
             )
 
+        # The first-stage encoder measures theta1. The second-stage encoder is
+        # mounted to measure link 2's absolute angle in the robot base frame
+        # (theta1 + theta2), so getAngles()/getVelocities() subtract the first
+        # stage to expose the relative elbow angle theta2.
         self._first_stage_absolute_encoder = (
             self._first_stage_arm_motors[0].getAbsoluteEncoder()
         )
@@ -179,8 +190,10 @@ class Arm(commands2.Subsystem):
 
         # Mechanism2d: green is where the arm is, red is where the profiles
         # want it. A child ligament's angle is measured relative to its parent,
-        # which is exactly how theta2 is defined, so the drawn angles are the
-        # joint angles with no conversion. Dimensions are in meters.
+        # which matches theta2. getAngles() has already converted the
+        # base-absolute second-stage encoder reading into that relative elbow
+        # angle, so the drawn second-stage angle needs no further conversion.
+        # Dimensions are in meters.
         first_stage_angle, second_stage_angle = self.getAngles()
 
         self._mechanism = wpilib.Mechanism2d(2.0, 2.0)
@@ -233,7 +246,8 @@ class Arm(commands2.Subsystem):
             horizontal and facing front of the robot; positive raises it.
         :param second_stage_angle: desired theta2 in radians, relative to the
             first stage. Zero means the second stage is folded parallel to the
-            first stage; positive follows the first stage's direction.
+            first stage; positive follows the first stage's direction. This is
+            the relative joint coordinate, not the base-absolute encoder angle.
         """
         self._goal = (
             min(
@@ -425,31 +439,39 @@ class Arm(commands2.Subsystem):
         wpilib.SmartDashboard.putNumber("Arm/Grabber Motor Velocity (rpm)", self._grabbermotor.getEncoder().getVelocity())
 
     def getAngles(self) -> tuple[float, float]:
-        """
-        return (first stage angle, second stage angle) in radians
+        """Return (first stage angle, second stage relative angle) in radians.
+
+        The second-stage absolute encoder measures the absolute angle of link 2
+        with respect to the robot base, i.e. ``theta1 + theta2``. Subtract the
+        first-stage angle to recover the elbow joint angle ``theta2`` relative
+        to link 1 that the controller, gravity model and Mechanism2d use.
         """
         angle1 = (
             self._first_stage_absolute_encoder.getPosition()
             * ArmConstants.kAbsEncoderPosistionConversionFactor
         )
-        angle2 = (
+        absolute_angle2 = (
             self._second_stage_absolute_encoder.getPosition()
             * ArmConstants.kAbsEncoderPosistionConversionFactor
         )
+        angle2 = absolute_angle2 - angle1
         return angle1, angle2
 
     def getVelocities(self) -> tuple[float, float]:
-        """
-        return (first stage velocity, second stage velocity) in radians/s
+        """Return (first stage, second stage relative) velocities in rad/s.
+
+        The second-stage encoder reports the absolute angular velocity of link
+        2, so subtract the first-stage angular velocity for the elbow rate.
         """
         omega1 = (
             self._first_stage_absolute_encoder.getVelocity()
             * ArmConstants.kAbsEncoderVelocityConversionFactor
         )
-        omega2 = (
+        absolute_omega2 = (
             self._second_stage_absolute_encoder.getVelocity()
             * ArmConstants.kAbsEncoderVelocityConversionFactor
         )
+        omega2 = absolute_omega2 - omega1
         return omega1, omega2
 
     def getFirstStageMotors(self) -> list[rev.SparkMax]:

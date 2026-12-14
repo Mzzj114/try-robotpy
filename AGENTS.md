@@ -104,6 +104,11 @@ that are shared are tracked (`elastic-layout.json`, `networktables.json`).
   subsystem is the single owner of PathPlanner configuration.
 - `SwerveDrive.periodic` refreshes each CANcoder once, updates the pose
   estimator, fuses vision, and updates the `Field2d` visualization every loop.
+- The arm's second-stage absolute encoder measures link 2's absolute angle in
+  the robot base frame (`theta1 + theta2`), not the elbow angle relative to
+  link 1. `Arm.getAngles()`/`getVelocities()` subtract the first stage for the
+  relative elbow coordinate used by control, gravity, and Mechanism2d;
+  `physics.py` writes that absolute sum back to the encoder sim.
 - `Arm.periodic` owns the arm control loop: it advances both profiled PIDs,
   adds the two-link gravity feedforward, and writes voltage every tick.
   Commands only move the goal (`setGoal`), and `goTo`/`extendArm`/`retractArm`

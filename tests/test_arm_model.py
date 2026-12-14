@@ -97,6 +97,25 @@ def test_shoulder_inertia_grows_when_the_elbow_folds_out() -> None:
     assert straight_m11 - folded_m11 == pytest.approx(expected_swing)
 
 
+def test_second_stage_encoder_reports_absolute_link_angle() -> None:
+    """The mounted second-stage encoder measures link 2 relative to the base."""
+    sim = _ArmSim(theta1=0.5, theta2=0.3)
+    sim.omega1 = 1.2
+    sim.omega2 = 0.8
+
+    encoder_angle = (
+        sim.second_stage_encoder_rotations
+        * ArmConstants.kAbsEncoderPosistionConversionFactor
+    )
+    encoder_velocity = (
+        sim.second_stage_encoder_rotations_per_second
+        * ArmConstants.kAbsEncoderVelocityConversionFactor
+    )
+
+    assert encoder_angle == pytest.approx(sim.theta1 + sim.theta2)
+    assert encoder_velocity == pytest.approx(sim.omega1 + sim.omega2)
+
+
 def test_joints_stay_inside_their_travel_limits() -> None:
     """Full voltage for five seconds must not escape the hard stops."""
     sim = _ArmSim(theta1=0.0, theta2=0.0)

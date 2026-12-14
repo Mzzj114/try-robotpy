@@ -7,8 +7,11 @@ so that the robot's odometry tracks the physics pose.
 
 The arm is modelled as two coupled rigid links: commanded motor voltage makes
 torque through each gearbox, the coupled inertia, gravity and damping resist
-it, and the resulting joint angles and velocities are written back to the two
-absolute encoders.
+it, and the resulting joint state is written back to the two absolute
+encoders. The first-stage encoder reads theta1; the mounted second-stage
+encoder reads the absolute angle of link 2 in the robot base frame
+(theta1 + theta2), so the simulator publishes that sum rather than the
+relative elbow angle.
 
 The grabber has no model. Its encoder simply mirrors the commanded duty at
 ArmConstants.kGrabberFreeSpeedRpm so the dashboard can show it spinning
@@ -98,9 +101,12 @@ class _ArmSim:
 
     Both links are uniform rods, and the state is ``(theta1, theta2)`` with the
     same convention as the subsystem: theta1 is measured from horizontal and
-    theta2 is measured relative to link 1. Each joint is driven by a group of
-    NEO Vortex motors behind its gearbox, so torque falls off with speed from
-    back-EMF.
+    theta2 is the elbow angle relative to link 1. The mounted second-stage
+    encoder measures the absolute angle of link 2 with respect to the robot
+    base, so the encoder properties report ``theta1 + theta2`` (and the
+    corresponding sum of angular velocities). Each joint is driven by a group
+    of NEO Vortex motors behind its gearbox, so torque falls off with speed
+    from back-EMF.
 
     The rigid-body dynamics are the ones written out in
     ``docs/arm-control.md`` section 2.4:
@@ -282,8 +288,15 @@ class _ArmSim:
 
     @property
     def second_stage_encoder_rotations(self) -> float:
-        """Second stage angle in absolute encoder rotations."""
-        return self.theta2 / ArmConstants.kAbsEncoderPosistionConversionFactor
+        """Absolute link 2 angle in encoder rotations.
+
+        The mounted second-stage encoder measures link 2 with respect to the
+        robot base, so it reports ``theta1 + theta2`` rather than the relative
+        elbow angle.
+        """
+        return (
+            self.theta1 + self.theta2
+        ) / ArmConstants.kAbsEncoderPosistionConversionFactor
 
     @property
     def first_stage_encoder_rotations_per_second(self) -> float:
@@ -292,8 +305,10 @@ class _ArmSim:
 
     @property
     def second_stage_encoder_rotations_per_second(self) -> float:
-        """Second stage angular velocity in encoder rotations per second."""
-        return self.omega2 / ArmConstants.kAbsEncoderVelocityConversionFactor
+        """Absolute link 2 angular velocity in encoder rotations per second."""
+        return (
+            self.omega1 + self.omega2
+        ) / ArmConstants.kAbsEncoderVelocityConversionFactor
 
 
 
@@ -326,7 +341,9 @@ class PhysicsEngine:
         self.gyro_yaw = self.gyro_sim.getDouble("Yaw")
 
         # Arm: read the voltage commanded to each stage and write the resulting
-        # joint angles back to the absolute encoders the control loop reads.
+        # joint state back to the absolute encoders the control loop reads.
+        # The second-stage encoder gets link 2's base-absolute angle
+        # (theta1 + theta2), matching how the mechanism is mounted.
         self._first_stage_arm_motor = robot.arm.getFirstStageMotors()[0]
         self._second_stage_arm_motor = robot.arm.getSecondStageMotors()[0]
         self._first_stage_encoder_sim = rev.SparkAbsoluteEncoderSim(
