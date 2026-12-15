@@ -128,8 +128,16 @@ class Arm(commands2.Subsystem):
         # We instantiate the absolute encoders as if they were primary encoders of 2 brushed motors;
         # We do this becuase we don't have alternate encoder adapters.
         # See https://docs.revrobotics.com/rev-crossover-products/sensors/tbe/v1/application-examples#brushed-motors
-        self._first_stage_absolute_encoder = rev.SparkMax(ArmConstants.kFirstStageAbsEncoderID, rev.SparkLowLevel.MotorType.kBrushed).getEncoder()
-        self._second_stage_absolute_encoder = rev.SparkMax(ArmConstants.kSecondStageAbsEncoderID, rev.SparkLowLevel.MotorType.kBrushed).getEncoder()
+        self._first_stage_encoder_motor = rev.SparkMax(
+            ArmConstants.kFirstStageAbsEncoderID,
+            rev.SparkLowLevel.MotorType.kBrushed,
+        )
+        self._first_stage_absolute_encoder = self._first_stage_encoder_motor.getEncoder()
+        self._second_stage_encoder_motor = rev.SparkMax(
+            ArmConstants.kSecondStageAbsEncoderID,
+            rev.SparkLowLevel.MotorType.kBrushed,
+        )
+        self._second_stage_absolute_encoder = self._second_stage_encoder_motor.getEncoder()
 
         # Controllers. Both joints share the same motion profile limits; give
         # the elbow its own constraints if it turns out slower in practice.
@@ -480,6 +488,14 @@ class Arm(commands2.Subsystem):
     def getSecondStageMotors(self) -> list[rev.SparkMax]:
         """Return the second stage Spark MAX controllers (simulation access)."""
         return self._second_stage_arm_motors
+
+    def getFirstStageEncoderMotor(self) -> rev.SparkMax:
+        """Return the Spark MAX acting as the first-stage encoder (simulation access)."""
+        return self._first_stage_encoder_motor
+
+    def getSecondStageEncoderMotor(self) -> rev.SparkMax:
+        """Return the Spark MAX acting as the second-stage encoder (simulation access)."""
+        return self._second_stage_encoder_motor
 
     def getGrabberMotor(self) -> rev.SparkMax:
         """Return the grabber Spark MAX controller (simulation access)."""

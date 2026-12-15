@@ -346,11 +346,11 @@ class PhysicsEngine:
         # (theta1 + theta2), matching how the mechanism is mounted.
         self._first_stage_arm_motor = robot.arm.getFirstStageMotors()[0]
         self._second_stage_arm_motor = robot.arm.getSecondStageMotors()[0]
-        self._first_stage_encoder_sim = rev.SparkAbsoluteEncoderSim(
-            self._first_stage_arm_motor
+        self._first_stage_encoder_sim = rev.SparkRelativeEncoderSim(
+            robot.arm.getFirstStageEncoderMotor()
         )
-        self._second_stage_encoder_sim = rev.SparkAbsoluteEncoderSim(
-            self._second_stage_arm_motor
+        self._second_stage_encoder_sim = rev.SparkRelativeEncoderSim(
+            robot.arm.getSecondStageEncoderMotor()
         )
         self._arm_sim = _ArmSim()
 

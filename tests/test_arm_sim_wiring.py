@@ -32,11 +32,11 @@ def test_second_stage_encoder_is_read_as_a_relative_joint_angle(
     differenced.
     """
     with control.run_robot():
-        first_encoder = rev.SparkAbsoluteEncoderSim(
-            robot.arm.getFirstStageMotors()[0]
+        first_encoder = rev.SparkRelativeEncoderSim(
+            robot.arm.getFirstStageEncoderMotor()
         )
-        second_encoder = rev.SparkAbsoluteEncoderSim(
-            robot.arm.getSecondStageMotors()[0]
+        second_encoder = rev.SparkRelativeEncoderSim(
+            robot.arm.getSecondStageEncoderMotor()
         )
         first_encoder.setPosition(0.5)
         first_encoder.setVelocity(2.0)
