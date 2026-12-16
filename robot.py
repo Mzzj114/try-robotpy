@@ -33,6 +33,7 @@ class Robot(commands2.TimedCommandRobot):
         # Odometry and control still run at the full loop rate.
         self.addPeriodic(self.swerve.publishTelemetry, 0.1)
         self.addPeriodic(self.swerve.publishSlowTelemetry, 1.0, 0.05)
+        self.addPeriodic(self.arm.updateDashboardTuning, 0.1)
         self.addPeriodic(self.arm.publishTelemetry, 0.1)
 
         self.driver_controller = CommandXboxController(
@@ -62,6 +63,11 @@ class Robot(commands2.TimedCommandRobot):
         wpilib.SmartDashboard.putData(
             "Tune/Tune Turn FF", TuneTurnFF(self.swerve)
         )
+
+        # Arm tuning: enter a pose in degrees through
+        # Arm/First Stage Goal (deg) and Arm/Second Stage Goal (deg), and edit
+        # the live PID/Arm... gain entries. Arm.publishTelemetry shows the
+        # tracking errors and PID/FF voltage split.
 
         # PathPlanner PID tuning: follow the matching path from
         # deploy/pathplanner/paths while editing that axis's gains live.

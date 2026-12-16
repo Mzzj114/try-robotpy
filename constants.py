@@ -63,26 +63,26 @@ class ArmConstants:
 
     # TODO: tune all gains below with the real robot or make realistic assumptions with sim
     
-    kFirstStageArmP = 2.0
+    kFirstStageArmP = 4.0
     kFirstStageArmI = 0.0
     kFirstStageArmD = 0.0
 
-    kFirstStageArmS = 0.0
-    kFirstStageArmV = 1.0
-    kFirstStageArmG1 = 0.2
-    kFirstStageArmG2 = 0.2
+    kFirstStageArmS = 0.5
+    kFirstStageArmV = 2.0
+    kFirstStageArmG1 = 0.3
+    kFirstStageArmG2 = 0.3
 
     kSecondStageMotorIDs = [7, 8, 9]
     kSecondStageAbsEncoderID = 17
     kSecondStageGearRatio = 1/60
     
-    kSecondStageArmP = 2.0
+    kSecondStageArmP = 4.0
     kSecondStageArmI = 0.0
     kSecondStageArmD = 0.0
 
-    kSecondStageArmS = 0.0
-    kSecondStageArmV = 1.0
-    kSecondStageArmG = 0.2
+    kSecondStageArmS = 0.5
+    kSecondStageArmV = 2.0
+    kSecondStageArmG = 0.3
 
 
     kGrabberCanID = 10
@@ -148,8 +148,8 @@ class ArmConstants:
     # Preset joint poses as (first stage theta1, relative second stage theta2)
     # in radians. Hardcoded from the old teleop bindings; retune once the
     # mechanism is measured.
-    kExtendPoseRadians = (math.radians(35.0), math.radians(-45.0))
-    kStowPoseRadians = (math.radians(90.0), math.radians(-90.0))
+    kExtendPoseRadians = (math.radians(30.0), math.radians(0.0))
+    kStowPoseRadians = (math.radians(0.0), math.radians(0.0))
 
     # A joint counts as "arrived" within this distance of its goal. This is
     # the window a goTo command ends on, so it decides how exact a pose is.
