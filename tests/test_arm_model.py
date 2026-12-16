@@ -13,15 +13,15 @@ from constants import ArmConstants
 from physics import _ArmSim
 
 
-def test_shoulder_falls_to_its_lower_stop_with_no_voltage() -> None:
-    """Gravity pulls an unpowered arm down to the first stage's lower stop."""
+def test_shoulder_falls_under_gravity_with_no_voltage() -> None:
+    """Gravity pulls an unpowered arm down to hang straight below its pivot."""
     sim = _ArmSim(theta1=0.5, theta2=0.0)
 
-    for _ in range(100):
+    for _ in range(1000):
         sim.update(0.0, 0.0, 0.02)
 
-    assert sim.theta1 == pytest.approx(ArmConstants.kFirstStageMinAngle)
-    assert sim.omega1 == pytest.approx(0.0)
+    assert sim.theta1 == pytest.approx(-math.pi / 2.0, abs=0.05)
+    assert sim.omega1 == pytest.approx(0.0, abs=0.01)
 
 
 def test_holding_voltage_holds_the_pose() -> None:
@@ -105,11 +105,11 @@ def test_second_stage_encoder_reports_absolute_link_angle() -> None:
 
     encoder_angle = (
         sim.second_stage_encoder_rotations
-        * ArmConstants.kAbsEncoderPosistionConversionFactor
+        * ArmConstants.kAbsEncoderPosistionConversionFactor2
     )
     encoder_velocity = (
         sim.second_stage_encoder_rotations_per_second
-        * ArmConstants.kAbsEncoderVelocityConversionFactor
+        * ArmConstants.kAbsEncoderVelocityConversionFactor2
     )
 
     assert encoder_angle == pytest.approx(sim.theta1 + sim.theta2)

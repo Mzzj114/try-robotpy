@@ -284,7 +284,7 @@ class _ArmSim:
     @property
     def first_stage_encoder_rotations(self) -> float:
         """First stage angle in absolute encoder rotations."""
-        return self.theta1 / ArmConstants.kAbsEncoderPosistionConversionFactor
+        return self.theta1 / ArmConstants.kAbsEncoderPosistionConversionFactor1
 
     @property
     def second_stage_encoder_rotations(self) -> float:
@@ -296,19 +296,19 @@ class _ArmSim:
         """
         return (
             self.theta1 + self.theta2
-        ) / ArmConstants.kAbsEncoderPosistionConversionFactor
+        ) / ArmConstants.kAbsEncoderPosistionConversionFactor2
 
     @property
     def first_stage_encoder_rotations_per_second(self) -> float:
         """First stage angular velocity in encoder rotations per second."""
-        return self.omega1 / ArmConstants.kAbsEncoderVelocityConversionFactor
+        return self.omega1 / ArmConstants.kAbsEncoderVelocityConversionFactor1
 
     @property
     def second_stage_encoder_rotations_per_second(self) -> float:
         """Absolute link 2 angular velocity in encoder rotations per second."""
         return (
             self.omega1 + self.omega2
-        ) / ArmConstants.kAbsEncoderVelocityConversionFactor
+        ) / ArmConstants.kAbsEncoderVelocityConversionFactor2
 
 
 
