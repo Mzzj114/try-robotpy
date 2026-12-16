@@ -183,6 +183,8 @@ class Arm(commands2.Subsystem):
         self._first_stage_pid.reset(self.getAngles()[0])
         self._second_stage_pid.reset(self.getAngles()[1])
 
+        # self._second_stage_pid.enableContinuousInput(0, 2 * math.pi)
+
         # Where the arm is trying to be. Seeded from the measured pose so the
         # first control tick holds the arm instead of driving to a stale zero.
         self._goal: tuple[float, float] = self.getAngles()
@@ -351,6 +353,7 @@ class Arm(commands2.Subsystem):
         self._first_stage_last_pid = first_stage_pid_output
         self._first_stage_last_ff = first_stage_ff_output
         self._first_stage_last_voltage = first_stage_pid_output + first_stage_ff_output
+        
         self._second_stage_last_pid = second_stage_pid_output
         self._second_stage_last_ff = second_stage_ff_output
         self._second_stage_last_voltage = (
@@ -455,11 +458,11 @@ class Arm(commands2.Subsystem):
         """
         angle1 = (
             self._first_stage_absolute_encoder.getPosition()
-            * ArmConstants.kAbsEncoderPosistionConversionFactor
+            * ArmConstants.kAbsEncoderPosistionConversionFactor1
         )
         absolute_angle2 = (
             self._second_stage_absolute_encoder.getPosition()
-            * ArmConstants.kAbsEncoderPosistionConversionFactor
+            * ArmConstants.kAbsEncoderPosistionConversionFactor2
         )
         angle2 = absolute_angle2 - angle1
         return angle1, angle2
@@ -472,11 +475,11 @@ class Arm(commands2.Subsystem):
         """
         omega1 = (
             self._first_stage_absolute_encoder.getVelocity()
-            * ArmConstants.kAbsEncoderVelocityConversionFactor
+            * ArmConstants.kAbsEncoderVelocityConversionFactor1
         )
         absolute_omega2 = (
             self._second_stage_absolute_encoder.getVelocity()
-            * ArmConstants.kAbsEncoderVelocityConversionFactor
+            * ArmConstants.kAbsEncoderVelocityConversionFactor2
         )
         omega2 = absolute_omega2 - omega1
         return omega1, omega2

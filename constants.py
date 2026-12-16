@@ -98,13 +98,16 @@ class ArmConstants:
     # second-stage encoder reads the absolute angle of link 2 with respect to
     # the robot base (theta1 + theta2); Arm.getAngles()/getVelocities()
     # subtract the first stage to get the relative elbow angle/velocity.
-    kAbsEncoderPosistionConversionFactor = 2 * math.pi / 4
-    kAbsEncoderVelocityConversionFactor = 2 * math.pi / 4
+    kAbsEncoderPosistionConversionFactor1 = 2 * math.pi / 4
+    kAbsEncoderVelocityConversionFactor1 = 2 * math.pi / 4 / 60
+
+    kAbsEncoderPosistionConversionFactor2 = 2 * math.pi / 10
+    kAbsEncoderVelocityConversionFactor2 = 2 * math.pi / 10 / 60
 
     kMotorPosistionConversionFactor = 2 * math.pi * kFirstStageGearRatio
 
-    kMaxAngularSpeed = 1.0 * math.pi  # rad/s
-    kModuleMaxAngularAcceleration = 2.0 * math.pi
+    kMaxAngularSpeed = 0.1 * math.pi  # rad/s
+    kModuleMaxAngularAcceleration = 0.2 * math.pi
 
     # Mechanism mass properties, used by the two-link simulation in physics.py.
     # Each link is modelled as a uniform rod: its centre of mass is at half its
@@ -131,16 +134,16 @@ class ArmConstants:
     # Mechanical joint travel, in radians. First stage theta1 is measured from
     # horizontal; second stage limits bound the relative elbow angle theta2
     # (relative to link 1), not the base-absolute encoder reading. One encoder
-    # turn maps to kAbsEncoderPosistionConversionFactor radians of arm travel,
+    # turn maps to kAbsEncoderPosistionConversionFactor{1,2} radians of arm travel,
     # so the real arm must stay below the wrap point (or the encoder needs a
     # zero offset).
-    kFirstStageMinAngle = 0.0
-    kFirstStageMaxAngle = math.pi / 2.0
+    kFirstStageMinAngle = math.radians(-105)
+    kFirstStageMaxAngle = math.radians(150)
 
     # TODO: placeholder second stage travel; measure it from the CAD and keep
     # the absolute encoder readings inside the wrap range, not just theta2.
-    kSecondStageMinAngle = -math.pi / 2.0
-    kSecondStageMaxAngle = math.pi / 2.0
+    kSecondStageMinAngle = math.radians(-440)
+    kSecondStageMaxAngle = math.radians(260)
 
     # Preset joint poses as (first stage theta1, relative second stage theta2)
     # in radians. Hardcoded from the old teleop bindings; retune once the
@@ -154,7 +157,8 @@ class ArmConstants:
 
     # Safety net for a blocked move: a goTo command gives up after this long,
     # so an arm that cannot reach its goal can never hang an autonomous.
-    kMoveTimeoutSeconds = 3.0
+    # 40s timeout for low speed testing
+    kMoveTimeoutSeconds = 40.0
 
     # How long the gripper runs per grab/release, before its command ends.
     kGrabberTimeoutSeconds = 1.0
