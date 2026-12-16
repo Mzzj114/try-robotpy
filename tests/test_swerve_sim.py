@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import wpilib.simulation
+from wpilib.simulation import DriverStationSim, stepTiming
 from wpimath.geometry import Pose2d, Rotation2d, Translation2d
 from wpimath.kinematics import ChassisSpeeds, SwerveModuleState
 
@@ -40,6 +41,23 @@ def _point_module_forward(module, control: "TestController") -> None:
     coder_sim.set_raw_position(offset_rotations)
     coder_sim.set_velocity(0.0)
     control.step_timing(seconds=0.05, autonomous=False, enabled=False)
+
+
+def _step_simulation(
+    seconds: float, *, autonomous: bool, enabled: bool, dt: float = 0.02
+) -> None:
+    """Advance the simulated robot at the real 20 ms loop period."""
+    DriverStationSim.setDsAttached(True)
+    DriverStationSim.setAutonomous(autonomous)
+    DriverStationSim.setEnabled(enabled)
+    for _ in range(round(seconds / dt)):
+        DriverStationSim.notifyNewData()
+        stepTiming(dt)
+
+
+def _angle_difference_radians(a: Rotation2d, b: Rotation2d) -> float:
+    difference = a.radians() - b.radians()
+    return abs(math.atan2(math.sin(difference), math.cos(difference)))
 
 
 def _find_first_command(
@@ -204,6 +222,22 @@ def test_odometry_follows_physics_rotation(
         assert 0.0 < heading < 180.0
 
 
+def test_odometry_reports_nonzero_reset_pose(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """resetPose must preserve both translation and nonzero rotation."""
+    with control.run_robot():
+        reset_pose = Pose2d(1.2, -0.7, Rotation2d.fromDegrees(90.0))
+        robot.swerve.resetPose(reset_pose)
+
+        pose = robot.swerve.getPose()
+        assert pose.x == pytest.approx(reset_pose.x)
+        assert pose.y == pytest.approx(reset_pose.y)
+        assert pose.rotation().degrees() == pytest.approx(
+            reset_pose.rotation().degrees()
+        )
+
+
 def test_autonomous_resets_odometry_to_first_path_start(
     control: "TestController", robot: "Robot"
 ) -> None:
@@ -217,26 +251,24 @@ def test_autonomous_resets_odometry_to_first_path_start(
 
     with control.run_robot():
         robot.swerve.resetPose(Pose2d(5.0, 5.0, Rotation2d.fromDegrees(180.0)))
-        elapsed = 0.2
-        control.step_timing(seconds=elapsed, autonomous=True, enabled=True)
+        dt = 0.02
+        _step_simulation(dt, autonomous=True, enabled=True, dt=dt)
 
         pose = robot.swerve.getPose()
-        max_speed = path["globalConstraints"]["maxVelocity"]
         distance_from_start = pose.translation().distance(start_translation)
-        assert distance_from_start <= max_speed * elapsed + 0.05
-
-        max_angular_speed_deg = path["globalConstraints"]["maxAngularVelocity"]
-        heading_error = pose.rotation().radians() - start_rotation.radians()
-        heading_error = math.atan2(math.sin(heading_error), math.cos(heading_error))
-        assert abs(heading_error) <= math.radians(
-            max_angular_speed_deg * elapsed
-        ) + math.radians(1.0)
+        assert distance_from_start <= (
+            DriveConstants.kMaxSpeedMetersPerSecond * dt + 0.001
+        )
+        heading_error = _angle_difference_radians(
+            pose.rotation(), start_rotation
+        )
+        assert heading_error <= DriveConstants.kMaxAngularSpeed * dt + math.radians(0.5)
 
 
 def test_autonomous_moves_along_first_path_tangent(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """Autonomous must produce motion along the first path's initial tangent."""
+    """Autonomous must follow the first path's initial tangent, not drift sideways."""
     path = _first_path_of_selected_auto()
     first_waypoint = path["waypoints"][0]
     start = first_waypoint["anchor"]
@@ -246,6 +278,7 @@ def test_autonomous_moves_along_first_path_tangent(
     tangent = Translation2d(
         next_control["x"] - start["x"], next_control["y"] - start["y"]
     )
+    unit_tangent = tangent / tangent.norm()
 
     with control.run_robot():
         start_pose = Pose2d(
@@ -257,8 +290,11 @@ def test_autonomous_moves_along_first_path_tangent(
         control.step_timing(seconds=1.0, autonomous=True, enabled=True)
 
         pose = robot.swerve.getPose()
-        displacement = Translation2d(
-            pose.x - start["x"], pose.y - start["y"]
+        displacement = Translation2d(pose.x - start["x"], pose.y - start["y"])
+        progress = displacement.dot(unit_tangent)
+        cross_track = abs(
+            displacement.x * unit_tangent.y
+            - displacement.y * unit_tangent.x
         )
-        assert displacement.norm() > 1e-3
-        assert displacement.dot(tangent) > 0.0
+        assert progress > 0.01
+        assert cross_track <= 0.25 * progress

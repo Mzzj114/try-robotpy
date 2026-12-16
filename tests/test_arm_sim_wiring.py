@@ -93,32 +93,53 @@ def test_encoders_report_joint_angles_relative_to_the_first_stage(
         assert second_velocity == pytest.approx(math.radians(90.0))
 
 
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        (
+            (ArmConstants.kFirstStageMinAngle - 1.0, 0.0),
+            (ArmConstants.kFirstStageMinAngle, 0.0),
+        ),
+        (
+            (ArmConstants.kFirstStageMaxAngle + 1.0, 0.0),
+            (ArmConstants.kFirstStageMaxAngle, 0.0),
+        ),
+        (
+            (0.0, ArmConstants.kSecondStageMinAngle - 1.0),
+            (0.0, ArmConstants.kSecondStageMinAngle),
+        ),
+        (
+            (0.0, ArmConstants.kSecondStageMaxAngle + 1.0),
+            (0.0, ArmConstants.kSecondStageMaxAngle),
+        ),
+    ],
+)
 def test_goal_is_clamped_to_mechanical_travel(
-    control: "TestController", robot: "Robot"
+    control: "TestController",
+    robot: "Robot",
+    requested: tuple[float, float],
+    expected: tuple[float, float],
 ) -> None:
-    """Out-of-range requests are observable as the nearest legal goal."""
+    """Out-of-range requests clamp on each side of both joints' travel."""
     with control.run_robot():
-        robot.arm.setGoal(
-            ArmConstants.kFirstStageMaxAngle + 1.0,
-            ArmConstants.kSecondStageMinAngle - 1.0,
-        )
-
-        goal_first, goal_second = robot.arm.getGoal()
-        assert goal_first == pytest.approx(ArmConstants.kFirstStageMaxAngle)
-        assert goal_second == pytest.approx(ArmConstants.kSecondStageMinAngle)
-
-        requested = (0.4, -0.3)
         robot.arm.setGoal(*requested)
-        assert robot.arm.getGoal() == pytest.approx(requested)
+        assert robot.arm.getGoal() == pytest.approx(expected)
+
+        in_range = (0.4, -0.3)
+        robot.arm.setGoal(*in_range)
+        assert robot.arm.getGoal() == pytest.approx(in_range)
 
 
 @pytest.mark.parametrize(
     ("first_error_fraction", "second_error_fraction", "expected_at_goal"),
     [
         (0.5, 0.5, True),
+        (-0.5, -0.5, True),
         (2.0, 0.5, False),
+        (-2.0, 0.5, False),
         (0.5, 2.0, False),
-        (2.0, 2.0, False),
+        (0.5, -2.0, False),
+        (-2.0, -2.0, False),
     ],
 )
 def test_at_goal_requires_both_joints_within_tolerance(
@@ -128,7 +149,7 @@ def test_at_goal_requires_both_joints_within_tolerance(
     second_error_fraction: float,
     expected_at_goal: bool,
 ) -> None:
-    """Arrival is a measured-to-goal contract for both joints."""
+    """Arrival is a symmetric measured-to-goal contract for both joints."""
     goal = (0.4, -0.2)
     tolerance = ArmConstants.kArrivalToleranceRadians
 
@@ -143,21 +164,29 @@ def test_at_goal_requires_both_joints_within_tolerance(
         assert robot.arm.atGoal() is expected_at_goal
 
 
-def test_goal_moves_the_simulated_arm_with_no_command(
+def test_goal_alone_drives_the_simulated_arm_to_arrival_with_no_command(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """A goal alone moves the arm, driven only by periodic()."""
+    """Setting a goal alone moves the arm to atGoal() through periodic()."""
+    target = (-1.0, 0.0)
     with control.run_robot():
-        _write_joint_sensors(robot, 0.0, 0.0)
-        control.step_timing(seconds=0.2, autonomous=False, enabled=False)
-
-        target = (-0.8, 0.0)
         robot.arm.setGoal(*target)
-        control.step_timing(seconds=1.0, autonomous=False, enabled=True)
+        elapsed = 0.0
+        while (
+            elapsed < ArmConstants.kMoveTimeoutSeconds
+            and not robot.arm.atGoal()
+        ):
+            control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+            elapsed += 0.2
 
-        moved_angle, _ = robot.arm.getAngles()
-        assert moved_angle < 0.0
-        assert abs(moved_angle - target[0]) < abs(target[0])
+        assert robot.arm.atGoal()
+        first_stage_angle, second_stage_angle = robot.arm.getAngles()
+        assert first_stage_angle == pytest.approx(
+            target[0], abs=ArmConstants.kArrivalToleranceRadians
+        )
+        assert second_stage_angle == pytest.approx(
+            target[1], abs=ArmConstants.kArrivalToleranceRadians
+        )
 
 
 def test_go_to_requests_the_specified_pose(
@@ -177,18 +206,20 @@ def test_go_to_requests_the_specified_pose(
 
 
 def test_go_to_remains_scheduled_before_arrival(
-    control: "TestController", robot: "Robot"
+    control: "TestController",
+    robot: "Robot",
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """goTo does not finish while the arm is still far from its goal."""
+    """goTo does not finish while atGoal reports not arrived."""
     with control.run_robot():
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        monkeypatch.setattr(robot.arm, "atGoal", lambda: False)
 
         command = robot.arm.goTo(1.0, -0.2)
         command.schedule()
-        control.step_timing(seconds=0.4, autonomous=False, enabled=True)
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
         assert command.isScheduled()
-        assert not robot.arm.atGoal()
         command.cancel()
 
 
@@ -217,14 +248,15 @@ def test_go_to_finishes_when_both_joints_within_arrival_tolerance(
         assert not command.isScheduled()
 
 
-def test_go_to_times_out_when_the_arm_cannot_reach_its_goal(
+def test_go_to_times_out_when_the_arm_never_arrives(
     control: "TestController", robot: "Robot", monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The safety timeout ends a blocked move that never arrives."""
+    """The safety timeout ends a move that atGoal never accepts."""
     monkeypatch.setattr(ArmConstants, "kMoveTimeoutSeconds", 0.2)
 
     with control.run_robot():
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        monkeypatch.setattr(robot.arm, "atGoal", lambda: False)
 
         command = robot.arm.goTo(1.2, -0.5)
         command.schedule()
@@ -232,4 +264,3 @@ def test_go_to_times_out_when_the_arm_cannot_reach_its_goal(
 
         assert not command.isScheduled()
         assert robot.arm.getGoal() == pytest.approx((1.2, -0.5))
-        assert not robot.arm.atGoal()

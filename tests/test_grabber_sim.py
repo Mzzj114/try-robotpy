@@ -97,12 +97,11 @@ def test_grabber_spin_stops_when_the_grab_command_ends(
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
         assert robot.arm.getGrabberMotor().getEncoder().getVelocity() > 0.0
 
-        elapsed = _step_until_command_ends(
+        _step_until_command_ends(
             control, command, ArmConstants.kGrabberTimeoutSeconds + 1.0
         )
 
         assert not command.isScheduled()
-        assert elapsed <= ArmConstants.kGrabberTimeoutSeconds + 1.0 + 1e-9
         # One more physics tick publishes the stopped motor duty to the encoder.
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
         assert robot.arm.getGrabberMotor().getEncoder().getVelocity() == pytest.approx(

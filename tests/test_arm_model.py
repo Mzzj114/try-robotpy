@@ -138,15 +138,19 @@ def test_positive_shoulder_voltage_raises_the_arm() -> None:
     assert sim.theta1 > 0.1
 
 
-def test_folding_the_elbow_reduces_shoulder_gravity_demand() -> None:
-    """Holding voltage for a straight arm lifts the upper link if folded up."""
+def test_folding_the_elbow_changes_the_shoulder_gravity_demand() -> None:
+    """Holding voltage for one elbow pose does not hold the other."""
     straight_first, _ = _reference_holding_voltages(0.0, 0.0)
-    sim = _ArmSim(theta1=0.0, theta2=math.pi / 2.0)
+    folded_sim = _ArmSim(theta1=0.0, theta2=math.pi / 2.0)
+    folded_sim.update(straight_first, 0.0, 0.02)
+    assert folded_sim.theta1 > 0.0
+    assert folded_sim.omega1 > 0.0
 
-    sim.update(straight_first, 0.0, 0.02)
-
-    assert sim.theta1 > 0.0
-    assert sim.omega1 > 0.0
+    folded_first, _ = _reference_holding_voltages(0.0, math.pi / 2.0)
+    straight_sim = _ArmSim(theta1=0.0, theta2=0.0)
+    straight_sim.update(folded_first, 0.0, 0.02)
+    assert straight_sim.theta1 < 0.0
+    assert straight_sim.omega1 < 0.0
 
 
 @pytest.mark.parametrize("theta2", [0.0, math.pi / 2.0])

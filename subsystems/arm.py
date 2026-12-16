@@ -279,15 +279,16 @@ class Arm(commands2.Subsystem):
         """Return the clamped ``(theta1, theta2)`` goal in radians."""
         return self._goal
 
+    @staticmethod
+    def _within_arrival_tolerance(angle: float, goal: float) -> bool:
+        return abs(angle - goal) <= ArmConstants.kArrivalToleranceRadians
+
     def atGoal(self) -> bool:
         """True when both measured joints are within arrival tolerance."""
         first_stage_angle, second_stage_angle = self.getAngles()
-        return (
-            abs(first_stage_angle - self._goal[0])
-            <= ArmConstants.kArrivalToleranceRadians
-            and abs(second_stage_angle - self._goal[1])
-            <= ArmConstants.kArrivalToleranceRadians
-        )
+        return self._within_arrival_tolerance(
+            first_stage_angle, self._goal[0]
+        ) and self._within_arrival_tolerance(second_stage_angle, self._goal[1])
 
     def goTo(
         self, first_stage_angle: float, second_stage_angle: float
@@ -415,8 +416,9 @@ class Arm(commands2.Subsystem):
                 self._first_stage_last_voltage,
                 self._first_stage_last_pid,
                 self._first_stage_last_ff,
-                abs(first_stage_angle - self._goal[0])
-                <= ArmConstants.kArrivalToleranceRadians,
+                self._within_arrival_tolerance(
+                    first_stage_angle, self._goal[0]
+                ),
             ),
             (
                 "Second Stage",
@@ -426,8 +428,9 @@ class Arm(commands2.Subsystem):
                 self._second_stage_last_voltage,
                 self._second_stage_last_pid,
                 self._second_stage_last_ff,
-                abs(second_stage_angle - self._goal[1])
-                <= ArmConstants.kArrivalToleranceRadians,
+                self._within_arrival_tolerance(
+                    second_stage_angle, self._goal[1]
+                ),
             ),
         )
 

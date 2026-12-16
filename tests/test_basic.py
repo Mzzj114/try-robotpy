@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import commands.arm_auto as arm_auto_module
+import pytest
 from pathplannerlib.auto import NamedCommands
 from pyfrc.test_support.controller import TestController
 
@@ -32,24 +34,47 @@ def test_robot_init(control: TestController) -> None:
         assert control.robot_is_alive
 
 
-def test_named_commands_are_registered(control: TestController) -> None:
-    """Every name used by a deployed auto must resolve before the auto parses.
-
-    PathPlanner only warns about a missing name, so an unregistered command
-    makes an auto silently skip that step. Derive the required names from the
-    deployed auto files so the test cannot drift from the actual autos.
-    """
+def _deployed_named_commands() -> set[str]:
     required: set[str] = set()
     for auto_file in _AUTO_DIR.glob("*.auto"):
         auto_data = json.loads(auto_file.read_text(encoding="utf-8"))
         required.update(_named_commands(auto_data["command"]))
     assert required, "no named commands found in deployed autos"
+    return required
+
+
+def test_named_commands_are_registered(control: TestController) -> None:
+    """Every name used by a deployed auto must resolve after robotInit."""
+    required = _deployed_named_commands()
 
     with control.run_robot():
         missing = sorted(
             name for name in required if not NamedCommands.hasCommand(name)
         )
         assert missing == [], f"unregistered named commands: {missing}"
+
+
+def test_auto_is_constructed_after_named_commands_are_registered(
+    control: TestController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PathPlanner parses the auto in its constructor, so registration precedes it."""
+    required = _deployed_named_commands()
+    missing_at_parse: list[str] | None = None
+
+    class RecordingPathPlannerAuto:
+        def __init__(self, name: str) -> None:
+            nonlocal missing_at_parse
+            missing_at_parse = sorted(
+                command for command in required if not NamedCommands.hasCommand(command)
+            )
+            self.name = name
+
+    monkeypatch.setattr(
+        arm_auto_module, "PathPlannerAuto", RecordingPathPlannerAuto
+    )
+
+    with control.run_robot():
+        assert missing_at_parse == []
 
 
 def test_disabled_mode(control: TestController) -> None:

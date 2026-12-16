@@ -228,7 +228,7 @@ class SwerveModule:
         return self._desired_state
 
     def getCommandedState(self) -> SwerveModuleState:
-        """Return the effective wheel-frame state after optimization and scaling."""
+        """Return the last ``setDesiredState`` target after optimization/scaling."""
         return self._commanded_state
 
     def publishTelemetry(self, prefix: str) -> None:
