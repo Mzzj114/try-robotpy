@@ -145,6 +145,7 @@ class SwerveModule:
         self._turn_serial = self._turn_motor.getSerialNumber()
 
         self._desired_state = SwerveModuleState(0.0, Rotation2d())
+        self._commanded_state = SwerveModuleState(0.0, Rotation2d())
         self._turn_target = Rotation2d()
         self._turn_voltage_command = 0.0
         self._drive_voltage_command = 0.0
@@ -223,8 +224,12 @@ class SwerveModule:
         )
 
     def getDesiredState(self) -> SwerveModuleState:
-        """Return the most recent wheel-frame state commanded to this module."""
+        """Return the most recent requested wheel-frame state."""
         return self._desired_state
+
+    def getCommandedState(self) -> SwerveModuleState:
+        """Return the effective wheel-frame state after optimization and scaling."""
+        return self._commanded_state
 
     def publishTelemetry(self, prefix: str) -> None:
         """Publish angles, speeds, and electrical data for this module.
@@ -337,6 +342,9 @@ class SwerveModule:
         )
         target.optimize(current_rotation)
         target.cosineScale(current_rotation)
+        self._commanded_state = SwerveModuleState(
+            target.speed, target.angle - self._angular_offset
+        )
 
         # Drive velocity loop on the roboRIO: feedforward on the target speed
         # plus PID on the measured speed, output as a voltage.

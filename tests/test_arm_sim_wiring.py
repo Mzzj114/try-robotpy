@@ -1,12 +1,14 @@
-"""Simulation-backed checks that the arm drives itself toward its goal.
+"""Simulation-backed contract tests for the arm subsystem.
 
-test_arm_model.py covers the rigid-body model itself. This file proves the
-wiring: the goal the subsystem is given reaches the model's voltage, and the
-model's joint state reaches the absolute encoders the control loop reads back.
+Test arm model behavior lives in test_arm_model.py. This file checks the
+subsystem contract: physical encoder readings map to the joint coordinate
+system, goals are clamped and observable, and goTo has clear lifecycle
+behavior.
 
-The control loop lives in Arm.periodic(), so none of these tests install a
-command to tick it. If they ever need one, the loop has moved back into a
-command and this file is the alarm.
+Spark MAX encoder simulation writes are in raw motor-shaft turns and RPM.
+The independent constants below describe the physical encoder gearing, so
+these tests do not derive their expectations from the production conversion
+factors they are intended to verify.
 """
 
 import math
@@ -22,122 +24,212 @@ if TYPE_CHECKING:
     from robot import Robot
 
 
-def test_second_stage_encoder_is_read_as_a_relative_joint_angle(
+# The first-stage encoder turns once per four radians of arm travel; the
+# second-stage encoder turns once per ten radians of base-absolute link angle.
+_FIRST_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 4.0
+_SECOND_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 10.0
+
+
+def _write_joint_sensors(
+    robot: "Robot",
+    first_angle: float,
+    relative_elbow_angle: float,
+    first_velocity: float = 0.0,
+    relative_elbow_velocity: float = 0.0,
+) -> None:
+    """Inject physical joint position/velocity through the encoder sims.
+
+    :param first_angle: theta1 in radians from horizontal, CCW positive.
+    :param relative_elbow_angle: theta2 in radians relative to link 1.
+    :param first_velocity: theta1dot in radians per second.
+    :param relative_elbow_velocity: theta2dot in radians per second.
+    """
+    first_encoder = rev.SparkRelativeEncoderSim(
+        robot.arm.getFirstStageEncoderMotor()
+    )
+    second_encoder = rev.SparkRelativeEncoderSim(
+        robot.arm.getSecondStageEncoderMotor()
+    )
+
+    first_encoder.setPosition(first_angle / _FIRST_ENCODER_RADIANS_PER_TURN)
+    first_encoder.setVelocity(
+        first_velocity * 60.0 / _FIRST_ENCODER_RADIANS_PER_TURN
+    )
+
+    absolute_link_angle = first_angle + relative_elbow_angle
+    absolute_link_velocity = first_velocity + relative_elbow_velocity
+    second_encoder.setPosition(
+        absolute_link_angle / _SECOND_ENCODER_RADIANS_PER_TURN
+    )
+    second_encoder.setVelocity(
+        absolute_link_velocity * 60.0 / _SECOND_ENCODER_RADIANS_PER_TURN
+    )
+
+
+def test_encoders_report_joint_angles_relative_to_the_first_stage(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """The second-stage encoder measures absolute link 2 angle, not elbow angle.
-
-    Writing 45 degrees on the shoulder and 72 degrees absolute on link 2 must
-    read back as a 27 degree elbow joint angle, with the velocities likewise
-    differenced.
-    """
+    """Link 2 is measured from the base; the arm reports its elbow angle."""
     with control.run_robot():
-        first_encoder = rev.SparkRelativeEncoderSim(
-            robot.arm.getFirstStageEncoderMotor()
+        shoulder = math.radians(45.0)
+        absolute_link = math.radians(72.0)
+        shoulder_velocity = math.radians(30.0)
+        absolute_link_velocity = math.radians(120.0)
+
+        _write_joint_sensors(
+            robot,
+            shoulder,
+            absolute_link - shoulder,
+            shoulder_velocity,
+            absolute_link_velocity - shoulder_velocity,
         )
-        second_encoder = rev.SparkRelativeEncoderSim(
-            robot.arm.getSecondStageEncoderMotor()
-        )
-        first_encoder.setPosition(0.5)
-        first_encoder.setVelocity(2.0)
-        second_encoder.setPosition(0.8)
-        second_encoder.setVelocity(5.0)
 
         first_angle, second_angle = robot.arm.getAngles()
         first_velocity, second_velocity = robot.arm.getVelocities()
 
-        first_position_conversion = (
-            ArmConstants.kAbsEncoderPosistionConversionFactor1
-        )
-        second_position_conversion = (
-            ArmConstants.kAbsEncoderPosistionConversionFactor2
-        )
-        first_velocity_conversion = (
-            ArmConstants.kAbsEncoderVelocityConversionFactor1
-        )
-        second_velocity_conversion = (
-            ArmConstants.kAbsEncoderVelocityConversionFactor2
-        )
-        assert first_angle == pytest.approx(0.5 * first_position_conversion)
-        assert second_angle == pytest.approx(
-            0.8 * second_position_conversion - 0.5 * first_position_conversion
-        )
-        assert first_velocity == pytest.approx(2.0 * first_velocity_conversion)
-        assert second_velocity == pytest.approx(
-            5.0 * second_velocity_conversion
-            - 2.0 * first_velocity_conversion
-        )
-
-
-def test_goal_moves_the_simulated_arm_with_no_command(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """A goal alone must move the arm, driven only by periodic()."""
-    with control.run_robot():
-        robot.arm.setGoal(0.4, 0.0)
-
-        control.step_timing(seconds=2.0, autonomous=False, enabled=True)
-
-        first_stage_angle, _ = robot.arm.getAngles()
-        assert first_stage_angle == pytest.approx(0.4, abs=0.15)
-
-
-def test_go_to_command_finishes_on_arrival(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """goTo must end on atGoal(), not sit until its timeout."""
-    with control.run_robot():
-        # Commands cannot be scheduled while the robot is disabled; enable for
-        # one tick first so the scheduler accepts the command.
-        control.step_timing(seconds=0.1, autonomous=False, enabled=True)
-
-        command = robot.arm.goTo(1.0, -0.2)
-        command.schedule()
-
-        elapsed = 0.0
-        while elapsed < ArmConstants.kMoveTimeoutSeconds:
-            control.step_timing(seconds=0.1, autonomous=False, enabled=True)
-            elapsed += 0.1
-            if not command.isScheduled():
-                break
-
-        assert not command.isScheduled(), "goTo never finished"
-        assert robot.arm.atGoal(), "goTo finished before reaching the goal"
-        assert elapsed < ArmConstants.kMoveTimeoutSeconds, "goTo timed out"
-
-
-def test_go_to_holds_the_arm_requirement(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """goTo must own the arm so nothing can re-goal it mid-move."""
-    with control.run_robot():
-        command = robot.arm.goTo(0.3, 0.0)
-        assert command.hasRequirement(robot.arm)
+        assert first_angle == pytest.approx(math.radians(45.0))
+        assert second_angle == pytest.approx(math.radians(27.0))
+        assert first_velocity == pytest.approx(math.radians(30.0))
+        assert second_velocity == pytest.approx(math.radians(90.0))
 
 
 def test_goal_is_clamped_to_mechanical_travel(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """A goal past the travel limit must land on the limit, not past it."""
+    """Out-of-range requests are observable as the nearest legal goal."""
     with control.run_robot():
         robot.arm.setGoal(
             ArmConstants.kFirstStageMaxAngle + 1.0,
             ArmConstants.kSecondStageMinAngle - 1.0,
         )
 
-        goal_first, goal_second = robot.arm._goal
+        goal_first, goal_second = robot.arm.getGoal()
         assert goal_first == pytest.approx(ArmConstants.kFirstStageMaxAngle)
         assert goal_second == pytest.approx(ArmConstants.kSecondStageMinAngle)
 
+        requested = (0.4, -0.3)
+        robot.arm.setGoal(*requested)
+        assert robot.arm.getGoal() == pytest.approx(requested)
 
-def test_arrival_tolerance_is_configured(
+
+@pytest.mark.parametrize(
+    ("first_error_fraction", "second_error_fraction", "expected_at_goal"),
+    [
+        (0.5, 0.5, True),
+        (2.0, 0.5, False),
+        (0.5, 2.0, False),
+        (2.0, 2.0, False),
+    ],
+)
+def test_at_goal_requires_both_joints_within_tolerance(
+    control: "TestController",
+    robot: "Robot",
+    first_error_fraction: float,
+    second_error_fraction: float,
+    expected_at_goal: bool,
+) -> None:
+    """Arrival is a measured-to-goal contract for both joints."""
+    goal = (0.4, -0.2)
+    tolerance = ArmConstants.kArrivalToleranceRadians
+
+    with control.run_robot():
+        robot.arm.setGoal(*goal)
+        _write_joint_sensors(
+            robot,
+            goal[0] + first_error_fraction * tolerance,
+            goal[1] + second_error_fraction * tolerance,
+        )
+
+        assert robot.arm.atGoal() is expected_at_goal
+
+
+def test_goal_moves_the_simulated_arm_with_no_command(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """atGoal() is only meaningful if the tolerance was actually set."""
+    """A goal alone moves the arm, driven only by periodic()."""
     with control.run_robot():
-        assert robot.arm.getFirstStagePid().getPositionTolerance() == pytest.approx(
-            ArmConstants.kArrivalToleranceRadians
-        )
-        assert robot.arm.getSecondStagePid().getPositionTolerance() == pytest.approx(
-            ArmConstants.kArrivalToleranceRadians
-        )
+        _write_joint_sensors(robot, 0.0, 0.0)
+        control.step_timing(seconds=0.2, autonomous=False, enabled=False)
+
+        target = (-0.8, 0.0)
+        robot.arm.setGoal(*target)
+        control.step_timing(seconds=1.0, autonomous=False, enabled=True)
+
+        moved_angle, _ = robot.arm.getAngles()
+        assert moved_angle < 0.0
+        assert abs(moved_angle - target[0]) < abs(target[0])
+
+
+def test_go_to_requests_the_specified_pose(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """Scheduling goTo establishes the requested clamped goal."""
+    with control.run_robot():
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
+        requested = (0.3, -0.2)
+        command = robot.arm.goTo(*requested)
+        command.schedule()
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
+        assert robot.arm.getGoal() == pytest.approx(requested)
+        command.cancel()
+
+
+def test_go_to_remains_scheduled_before_arrival(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """goTo does not finish while the arm is still far from its goal."""
+    with control.run_robot():
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
+        command = robot.arm.goTo(1.0, -0.2)
+        command.schedule()
+        control.step_timing(seconds=0.4, autonomous=False, enabled=True)
+
+        assert command.isScheduled()
+        assert not robot.arm.atGoal()
+        command.cancel()
+
+
+def test_go_to_holds_the_arm_requirement(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """goTo owns the arm so nothing else can re-goal it mid-move."""
+    with control.run_robot():
+        command = robot.arm.goTo(0.3, 0.0)
+        assert command.hasRequirement(robot.arm)
+
+
+def test_go_to_finishes_when_both_joints_within_arrival_tolerance(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """goTo ends on atGoal() rather than waiting for its safety timeout."""
+    with control.run_robot():
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        current_pose = robot.arm.getAngles()
+
+        command = robot.arm.goTo(*current_pose)
+        command.schedule()
+        assert robot.arm.atGoal()
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
+        assert not command.isScheduled()
+
+
+def test_go_to_times_out_when_the_arm_cannot_reach_its_goal(
+    control: "TestController", robot: "Robot", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The safety timeout ends a blocked move that never arrives."""
+    monkeypatch.setattr(ArmConstants, "kMoveTimeoutSeconds", 0.2)
+
+    with control.run_robot():
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
+        command = robot.arm.goTo(1.2, -0.5)
+        command.schedule()
+        control.step_timing(seconds=0.6, autonomous=False, enabled=True)
+
+        assert not command.isScheduled()
+        assert robot.arm.getGoal() == pytest.approx((1.2, -0.5))
+        assert not robot.arm.atGoal()

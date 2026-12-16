@@ -1,18 +1,18 @@
-"""Simulation-backed checks that the grabber's dashboard readout moves.
+"""Simulation-backed contract tests for the grabber commands and readout.
 
-The grabber has no mechanism model: physics.py mirrors the motor's commanded
-duty into its relative encoder so the dashboard shows spin/not-spin before the
-grabber is built. These tests drive the real Arm commands under the simulated
-HAL and read the encoder value the telemetry publishes.
-
-The scheduler cancels every command while the robot is disabled, so each test
-enables the robot first and only then schedules its command.
+The grabber has no mechanism model: physics.py mirrors the commanded duty at
+ArmConstants.kGrabberFreeSpeedRpm into its encoder so the dashboard shows
+spin/not-spin before the grabber is built. These tests drive the real Arm
+commands under the simulated HAL and check direction, stopping behavior, and
+telemetry rather than a placeholder absolute RPM threshold.
 """
 
 from typing import TYPE_CHECKING
 
 import pytest
 import wpilib
+
+from constants import ArmConstants
 
 if TYPE_CHECKING:
     from pyfrc.test_support.controller import TestController
@@ -24,50 +24,107 @@ def _enable(control: "TestController") -> None:
     control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
 
-def test_grab_command_spins_the_simulated_grabber(
+def _step_until_command_ends(
+    control: "TestController", command, max_seconds: float
+) -> float:
+    elapsed = 0.0
+    while command.isScheduled() and elapsed < max_seconds:
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        elapsed += 0.2
+    return elapsed
+
+
+def test_grab_command_spins_the_simulated_grabber_forward(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """A grab command must read as forward spin on the encoder."""
+    """A grab command commands positive spin at the configured free speed."""
     with control.run_robot():
         _enable(control)
-        robot.arm.grabGamePiece().schedule()
+        command = robot.arm.grabGamePiece()
+        command.schedule()
 
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
-        # The exact free speed is a placeholder decision; thousands of rpm
-        # prove the duty became a realistic spin instead of staying at zero.
-        assert robot.arm.getGrabberMotor().getEncoder().getVelocity() > 1000.0
-
-        # The dashboard reads the same value; this is what the driver sees.
-        assert (
-            wpilib.SmartDashboard.getNumber("Arm/Grabber Motor Velocity (rpm)", 0.0)
-            > 1000.0
-        )
+        velocity = robot.arm.getGrabberMotor().getEncoder().getVelocity()
+        assert velocity == pytest.approx(ArmConstants.kGrabberFreeSpeedRpm)
+        command.cancel()
 
 
 def test_release_command_spins_the_simulated_grabber_backwards(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """A release command must read as reverse spin on the encoder."""
+    """A release command commands reverse spin at the configured free speed."""
     with control.run_robot():
         _enable(control)
-        robot.arm.releaseGamePiece().schedule()
+        command = robot.arm.releaseGamePiece()
+        command.schedule()
 
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
-        assert robot.arm.getGrabberMotor().getEncoder().getVelocity() < -1000.0
+        velocity = robot.arm.getGrabberMotor().getEncoder().getVelocity()
+        assert velocity == pytest.approx(-ArmConstants.kGrabberFreeSpeedRpm)
+        command.cancel()
 
 
-def test_grabber_readout_stops_when_the_command_ends(
+def test_grabber_telemetry_matches_motor_encoder(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """Past the grab timeout the command ends and the readout returns to 0."""
+    """The dashboard RPM readout publishes the encoder's observed velocity."""
     with control.run_robot():
         _enable(control)
-        robot.arm.grabGamePiece().schedule()
+        command = robot.arm.grabGamePiece()
+        command.schedule()
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
-        control.step_timing(seconds=1.2, autonomous=False, enabled=True)
+        measured = robot.arm.getGrabberMotor().getEncoder().getVelocity()
+        robot.arm.publishTelemetry()
+        published = wpilib.SmartDashboard.getNumber(
+            "Arm/Grabber Motor Velocity (rpm)", 0.0
+        )
 
+        assert published == pytest.approx(measured)
+        command.cancel()
+
+
+def test_grabber_spin_stops_when_the_grab_command_ends(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """Finishing or timing out the grab command returns the readout to zero."""
+    with control.run_robot():
+        _enable(control)
+        command = robot.arm.grabGamePiece()
+        command.schedule()
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        assert robot.arm.getGrabberMotor().getEncoder().getVelocity() > 0.0
+
+        elapsed = _step_until_command_ends(
+            control, command, ArmConstants.kGrabberTimeoutSeconds + 1.0
+        )
+
+        assert not command.isScheduled()
+        assert elapsed <= ArmConstants.kGrabberTimeoutSeconds + 1.0 + 1e-9
+        # One more physics tick publishes the stopped motor duty to the encoder.
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        assert robot.arm.getGrabberMotor().getEncoder().getVelocity() == pytest.approx(
+            0.0
+        )
+
+
+def test_cancelling_grab_stops_the_grabber(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """Cancelling the command must command zero duty immediately."""
+    with control.run_robot():
+        _enable(control)
+        command = robot.arm.grabGamePiece()
+        command.schedule()
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+        assert robot.arm.getGrabberMotor().getEncoder().getVelocity() > 0.0
+
+        command.cancel()
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
+        assert not command.isScheduled()
         assert robot.arm.getGrabberMotor().getEncoder().getVelocity() == pytest.approx(
             0.0
         )

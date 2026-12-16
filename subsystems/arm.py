@@ -172,9 +172,9 @@ class Arm(commands2.Subsystem):
             ArmConstants.kSecondStageArmV,
         )
 
-        # Tolerance for "the arm is there". atGoal() reports on the goal, not
-        # the profile setpoint, so this is the arrival window a goTo command
-        # ends on.
+        # Arrival tolerance used by atGoal() and the per-joint telemetry.
+        # The profile controllers are also configured with it for their own
+        # atGoal() status displays.
         self._first_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
         self._second_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
 
@@ -275,9 +275,19 @@ class Arm(commands2.Subsystem):
         self._first_stage_pid.setGoal(self._goal[0])
         self._second_stage_pid.setGoal(self._goal[1])
 
+    def getGoal(self) -> tuple[float, float]:
+        """Return the clamped ``(theta1, theta2)`` goal in radians."""
+        return self._goal
+
     def atGoal(self) -> bool:
-        """True when both joints are within the arrival tolerance of the goal."""
-        return self._first_stage_pid.atGoal() and self._second_stage_pid.atGoal()
+        """True when both measured joints are within arrival tolerance."""
+        first_stage_angle, second_stage_angle = self.getAngles()
+        return (
+            abs(first_stage_angle - self._goal[0])
+            <= ArmConstants.kArrivalToleranceRadians
+            and abs(second_stage_angle - self._goal[1])
+            <= ArmConstants.kArrivalToleranceRadians
+        )
 
     def goTo(
         self, first_stage_angle: float, second_stage_angle: float
@@ -405,7 +415,8 @@ class Arm(commands2.Subsystem):
                 self._first_stage_last_voltage,
                 self._first_stage_last_pid,
                 self._first_stage_last_ff,
-                self._first_stage_pid.atGoal(),
+                abs(first_stage_angle - self._goal[0])
+                <= ArmConstants.kArrivalToleranceRadians,
             ),
             (
                 "Second Stage",
@@ -415,7 +426,8 @@ class Arm(commands2.Subsystem):
                 self._second_stage_last_voltage,
                 self._second_stage_last_pid,
                 self._second_stage_last_ff,
-                self._second_stage_pid.atGoal(),
+                abs(second_stage_angle - self._goal[1])
+                <= ArmConstants.kArrivalToleranceRadians,
             ),
         )
 

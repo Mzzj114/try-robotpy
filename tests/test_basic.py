@@ -1,26 +1,54 @@
-"""Basic pyfrc tests for the minimal RobotPy project."""
+"""Basic pyfrc smoke tests and deployed-auto interface checks."""
+
+import json
+from pathlib import Path
+from typing import Any
 
 from pathplannerlib.auto import NamedCommands
 from pyfrc.test_support.controller import TestController
+
+_AUTO_DIR = (
+    Path(__file__).resolve().parents[1] / "deploy" / "pathplanner" / "autos"
+)
+
+
+def _named_commands(node: Any) -> set[str]:
+    """Return every named-command reference in an auto command tree."""
+    names: set[str] = set()
+    if isinstance(node, dict):
+        if node.get("type") == "named":
+            names.add(node["data"]["name"])
+        for value in node.values():
+            names.update(_named_commands(value))
+    elif isinstance(node, list):
+        for value in node:
+            names.update(_named_commands(value))
+    return names
 
 
 def test_robot_init(control: TestController) -> None:
     """Verify the robot can be initialized without raising exceptions."""
     with control.run_robot():
-        # robotInit has been called at this point
         assert control.robot_is_alive
 
 
 def test_named_commands_are_registered(control: TestController) -> None:
-    """Every name used by the autos must resolve before the auto is loaded.
+    """Every name used by a deployed auto must resolve before the auto parses.
 
     PathPlanner only warns about a missing name, so an unregistered command
-    makes an auto silently skip that step. This is the regression test.
+    makes an auto silently skip that step. Derive the required names from the
+    deployed auto files so the test cannot drift from the actual autos.
     """
-    expected = ("ExtendArm", "RetractArm", "Grab", "Release", "Align")
+    required: set[str] = set()
+    for auto_file in _AUTO_DIR.glob("*.auto"):
+        auto_data = json.loads(auto_file.read_text(encoding="utf-8"))
+        required.update(_named_commands(auto_data["command"]))
+    assert required, "no named commands found in deployed autos"
 
     with control.run_robot():
-        missing = [name for name in expected if not NamedCommands.hasCommand(name)]
+        missing = sorted(
+            name for name in required if not NamedCommands.hasCommand(name)
+        )
         assert missing == [], f"unregistered named commands: {missing}"
 
 
@@ -28,6 +56,13 @@ def test_disabled_mode(control: TestController) -> None:
     """Verify the robot enters disabled mode without crashing."""
     with control.run_robot():
         control.step_timing(seconds=1.0, autonomous=False, enabled=False)
+        assert control.robot_is_alive
+
+
+def test_teleop_mode(control: TestController) -> None:
+    """Verify enabling teleop runs the periodic control loops without crashing."""
+    with control.run_robot():
+        control.step_timing(seconds=1.0, autonomous=False, enabled=True)
         assert control.robot_is_alive
 
 

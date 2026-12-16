@@ -299,13 +299,13 @@ class _ArmSim:
         ) / ArmConstants.kAbsEncoderPosistionConversionFactor2
 
     @property
-    def first_stage_encoder_rotations_per_second(self) -> float:
-        """First stage angular velocity in encoder rotations per second."""
+    def first_stage_encoder_rpm(self) -> float:
+        """First stage angular velocity in raw encoder RPM."""
         return self.omega1 / ArmConstants.kAbsEncoderVelocityConversionFactor1
 
     @property
-    def second_stage_encoder_rotations_per_second(self) -> float:
-        """Absolute link 2 angular velocity in encoder rotations per second."""
+    def second_stage_encoder_rpm(self) -> float:
+        """Absolute link 2 angular velocity in raw encoder RPM."""
         return (
             self.omega1 + self.omega2
         ) / ArmConstants.kAbsEncoderVelocityConversionFactor2
@@ -415,11 +415,11 @@ class PhysicsEngine:
             self._arm_sim.first_stage_encoder_rotations
         )
         self._first_stage_encoder_sim.setVelocity(
-            self._arm_sim.first_stage_encoder_rotations_per_second
+            self._arm_sim.first_stage_encoder_rpm
         )
         self._second_stage_encoder_sim.setPosition(
             self._arm_sim.second_stage_encoder_rotations
         )
         self._second_stage_encoder_sim.setVelocity(
-            self._arm_sim.second_stage_encoder_rotations_per_second
+            self._arm_sim.second_stage_encoder_rpm
         )
