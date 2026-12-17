@@ -57,6 +57,16 @@ def test_arm_home_angles_define_shoulder_up_and_elbow_folded_back() -> None:
     assert ArmConstants.kSecondStageHomeAngle == pytest.approx(math.pi)
 
 
+def test_first_stage_travel_stays_clear_of_measured_hard_stops() -> None:
+    """Travel limits stay inside the measured stops and keep extend reachable."""
+    front_stop = math.radians(20.7)
+    back_stop = math.radians(151.0)
+    assert ArmConstants.kFirstStageMinAngle > front_stop
+    assert ArmConstants.kFirstStageMaxAngle < back_stop
+    assert ArmConstants.kFirstStageMinAngle < ArmConstants.kExtendPoseRadians[0]
+    assert ArmConstants.kExtendPoseRadians[0] < ArmConstants.kFirstStageMaxAngle
+
+
 def test_module_locations_are_four_distinct_symmetric_corners() -> None:
     """The four module locations form a rectangle centered on the origin."""
     locations = DriveConstants.kModuleLocations

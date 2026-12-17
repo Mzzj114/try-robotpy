@@ -158,6 +158,14 @@ class Arm(commands2.Subsystem):
             ArmConstants.kSecondStageHomeAngle
         )
 
+        # Startup pose comes from the home constants, not an immediate encoder
+        # readback: a real Spark MAX status frame may not reflect setPosition()
+        # until after this constructor returns.
+        home_angles = (
+            ArmConstants.kFirstStageHomeAngle,
+            ArmConstants.kSecondStageHomeAngle,
+        )
+
         # Controllers. Both joints share the same motion profile limits; give
         # the elbow its own constraints if it turns out slower in practice.
         constraints = TrapezoidProfileRadians.Constraints(
@@ -204,16 +212,16 @@ class Arm(commands2.Subsystem):
         self._first_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
         self._second_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
 
-        # Start the profiles where the arm actually is, so the first command
-        # does not try to run a profile from a stale zero.
-        self._first_stage_pid.reset(self.getAngles()[0])
-        self._second_stage_pid.reset(self.getAngles()[1])
+        # Start the profiles at the assumed home pose so the first command
+        # does not try to run a profile from a stale or not-yet-updated encoder.
+        self._first_stage_pid.reset(home_angles[0])
+        self._second_stage_pid.reset(home_angles[1])
 
         # self._second_stage_pid.enableContinuousInput(0, 2 * math.pi)
 
-        # Where the arm is trying to be. Seeded from the measured pose so the
-        # first control tick holds the arm instead of driving to a stale zero.
-        self._goal: tuple[float, float] = self.getAngles()
+        # Where the arm is trying to be. Seeded from home so the first control
+        # tick holds the arm instead of driving to a stale zero.
+        self._goal: tuple[float, float] = home_angles
 
         # Last commanded values, kept for dashboard tuning.
         self._first_stage_last_pid = 0.0
@@ -275,8 +283,9 @@ class Arm(commands2.Subsystem):
         # Mechanism2d: green is where the arm is, red is where the profiles
         # want it. A child ligament's angle is measured relative to its parent,
         # which matches the relative elbow coordinate theta2 directly.
+        # Start at home until telemetry reads the updated encoders.
         # Dimensions are in meters.
-        first_stage_angle, second_stage_angle = self.getAngles()
+        first_stage_angle, second_stage_angle = home_angles
 
         self._mechanism = wpilib.Mechanism2d(2.0, 2.0)
         self._mechanism_root = self._mechanism.getRoot("Arm", 0.5, 0.3)

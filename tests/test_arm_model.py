@@ -92,24 +92,24 @@ def _step(
         sim.update(first_voltage, second_voltage, dt)
 
 
-def test_shoulder_falls_under_gravity_with_no_voltage() -> None:
-    """Gravity pulls an unpowered arm down to hang straight below its pivot."""
-    sim = _ArmSim(theta1=0.5, theta2=0.0)
+def test_shoulder_falls_under_gravity_to_front_limit_with_no_voltage() -> None:
+    """Gravity pulls an unpowered arm down to the front travel stop."""
+    sim = _ArmSim(theta1=1.0, theta2=0.0)
 
     _step(sim, 0.0, 0.0, 20.0)
 
-    assert sim.theta1 == pytest.approx(-math.pi / 2.0, abs=0.05)
+    assert sim.theta1 == pytest.approx(ArmConstants.kFirstStageMinAngle, abs=0.05)
     assert sim.omega1 == pytest.approx(0.0, abs=0.01)
 
 
 @pytest.mark.parametrize(
     ("theta1", "theta2"),
     [
-        (0.4, 0.0),
-        (0.0, 0.0),
-        (0.0, math.pi / 2.0),
+        (0.8, 0.0),
+        (math.pi / 2.0, 0.0),
+        (math.pi / 2.0, math.pi / 2.0),
         (math.pi / 4.0, math.pi / 4.0),
-        (0.3, -0.2),
+        (0.7, -0.2),
     ],
 )
 def test_independent_holding_voltage_keeps_pose_still(
@@ -129,32 +129,32 @@ def test_independent_holding_voltage_keeps_pose_still(
 
 def test_positive_shoulder_voltage_raises_the_arm() -> None:
     """A positive voltage must produce a positive shoulder angle change."""
-    sim = _ArmSim(theta1=0.1, theta2=0.0)
+    sim = _ArmSim(theta1=0.8, theta2=0.0)
 
     sim.update(6.0, 0.0, 0.02)
 
-    assert sim.theta1 > 0.1
+    assert sim.theta1 > 0.8
 
 
 def test_folding_the_elbow_changes_the_shoulder_gravity_demand() -> None:
     """Holding voltage for one elbow pose does not hold the other."""
-    straight_first, _ = _reference_holding_voltages(0.0, 0.0)
-    folded_sim = _ArmSim(theta1=0.0, theta2=math.pi / 2.0)
+    straight_first, _ = _reference_holding_voltages(0.8, 0.0)
+    folded_sim = _ArmSim(theta1=0.8, theta2=math.pi / 2.0)
     folded_sim.update(straight_first, 0.0, 0.02)
-    assert folded_sim.theta1 > 0.0
+    assert folded_sim.theta1 > 0.8
     assert folded_sim.omega1 > 0.0
 
-    folded_first, _ = _reference_holding_voltages(0.0, math.pi / 2.0)
-    straight_sim = _ArmSim(theta1=0.0, theta2=0.0)
+    folded_first, _ = _reference_holding_voltages(0.8, math.pi / 2.0)
+    straight_sim = _ArmSim(theta1=0.8, theta2=0.0)
     straight_sim.update(folded_first, 0.0, 0.02)
-    assert straight_sim.theta1 < 0.0
+    assert straight_sim.theta1 < 0.8
     assert straight_sim.omega1 < 0.0
 
 
 @pytest.mark.parametrize("theta2", [0.0, math.pi / 2.0])
 def test_coupled_inertia_matches_two_link_reference(theta2: float) -> None:
     """Pure shoulder acceleration requires the reference shoulder/elbow torque."""
-    theta1 = 0.0
+    theta1 = 0.8
     alpha = 0.2
     m11, m12, _ = _reference_mass_matrix(theta2)
     gravity1, gravity2 = _reference_gravity_torques(theta1, theta2)
@@ -193,7 +193,7 @@ def test_arm_sim_starts_at_the_home_pose() -> None:
 @pytest.mark.parametrize("voltage", [12.0, -12.0])
 def test_joints_stay_inside_their_travel_limits(voltage: float) -> None:
     """Full voltage in either direction must not escape the hard stops."""
-    sim = _ArmSim(theta1=0.0, theta2=0.0)
+    sim = _ArmSim()
 
     for _ in range(250):
         sim.update(voltage, voltage, 0.02)

@@ -132,8 +132,10 @@ class ArmConstants:
     # Mechanical joint travel, in radians. First stage theta1 is measured from
     # horizontal; second stage limits bound the relative elbow angle theta2.
     # The relative encoders are continuous, so travel is limited only by the
-    # mechanism, not by sensor wrapping.
-    kFirstStageMinAngle = math.radians(-105)
+    # mechanism, not by sensor wrapping. Measured first-stage hard stops are
+    # about +20.7 deg at the front and +151 deg at the back; keep a safety
+    # margin inside both while leaving the 30 deg extend preset reachable.
+    kFirstStageMinAngle = math.radians(25)
     kFirstStageMaxAngle = math.radians(150)
 
     # TODO: placeholder second stage travel; measure it from the CAD.

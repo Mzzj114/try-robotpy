@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import rev
+from wpilib import SmartDashboard
 
 from constants import ArmConstants
 
@@ -58,6 +59,42 @@ def _write_joint_sensors(
     first.setVelocity(first_velocity)
     second.setPosition(second_angle)
     second.setVelocity(second_velocity)
+
+
+@pytest.fixture
+def stale_startup_encoder_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, bool]:
+    """Make encoder position reads look stale during robot initialization."""
+    original_get_position = rev.SparkRelativeEncoder.getPosition
+    state = {"stale": True}
+
+    def get_position(encoder: rev.SparkRelativeEncoder) -> float:
+        if state["stale"]:
+            return 0.0
+        return original_get_position(encoder)
+
+    monkeypatch.setattr(rev.SparkRelativeEncoder, "getPosition", get_position)
+    return state
+
+
+def test_startup_goal_uses_home_pose_even_if_encoder_readback_lags(
+    stale_startup_encoder_reads: dict[str, bool],
+    robot: "Robot",
+    control: "TestController",
+) -> None:
+    """Startup state and dashboard goals do not depend on an immediate readback."""
+    with control.run_robot():
+        stale_startup_encoder_reads["stale"] = False
+        home = (ArmConstants.kFirstStageHomeAngle, ArmConstants.kSecondStageHomeAngle)
+
+        assert robot.arm.getGoal() == pytest.approx(home)
+        assert SmartDashboard.getNumber(
+            "Arm/First Stage Goal (deg)", math.nan
+        ) == pytest.approx(math.degrees(home[0]))
+        assert SmartDashboard.getNumber(
+            "Arm/Second Stage Goal (deg)", math.nan
+        ) == pytest.approx(math.degrees(home[1]))
 
 
 def test_home_pose_seeds_encoders_and_configures_factors(
@@ -155,12 +192,12 @@ def test_physics_publishes_joint_velocity_to_relative_encoders(
             (ArmConstants.kFirstStageMaxAngle, 0.0),
         ),
         (
-            (0.0, ArmConstants.kSecondStageMinAngle - 1.0),
-            (0.0, ArmConstants.kSecondStageMinAngle),
+            (0.8, ArmConstants.kSecondStageMinAngle - 1.0),
+            (0.8, ArmConstants.kSecondStageMinAngle),
         ),
         (
-            (0.0, ArmConstants.kSecondStageMaxAngle + 1.0),
-            (0.0, ArmConstants.kSecondStageMaxAngle),
+            (0.8, ArmConstants.kSecondStageMaxAngle + 1.0),
+            (0.8, ArmConstants.kSecondStageMaxAngle),
         ),
     ],
 )
@@ -175,7 +212,7 @@ def test_goal_is_clamped_to_mechanical_travel(
         robot.arm.setGoal(*requested)
         assert robot.arm.getGoal() == pytest.approx(expected)
 
-        in_range = (0.4, -0.3)
+        in_range = (0.8, -0.3)
         robot.arm.setGoal(*in_range)
         assert robot.arm.getGoal() == pytest.approx(in_range)
 
@@ -200,7 +237,7 @@ def test_at_goal_requires_both_joints_within_tolerance(
     expected_at_goal: bool,
 ) -> None:
     """Arrival is a symmetric measured-to-goal contract for both joints."""
-    goal = (0.4, -0.2)
+    goal = (0.8, -0.2)
     tolerance = ArmConstants.kArrivalToleranceRadians
 
     with control.run_robot():
@@ -246,7 +283,7 @@ def test_go_to_requests_the_specified_pose(
     with control.run_robot():
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
-        requested = (0.3, -0.2)
+        requested = (0.8, -0.2)
         command = robot.arm.goTo(*requested)
         command.schedule()
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
@@ -278,7 +315,7 @@ def test_go_to_holds_the_arm_requirement(
 ) -> None:
     """goTo owns the arm so nothing else can re-goal it mid-move."""
     with control.run_robot():
-        command = robot.arm.goTo(0.3, 0.0)
+        command = robot.arm.goTo(0.8, 0.0)
         assert command.hasRequirement(robot.arm)
 
 
