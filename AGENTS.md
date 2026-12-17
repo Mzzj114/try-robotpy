@@ -104,11 +104,11 @@ that are shared are tracked (`elastic-layout.json`, `networktables.json`).
   subsystem is the single owner of PathPlanner configuration.
 - `SwerveDrive.periodic` refreshes each CANcoder once, updates the pose
   estimator, fuses vision, and updates the `Field2d` visualization every loop.
-- The arm's second-stage absolute encoder measures link 2's absolute angle in
-  the robot base frame (`theta1 + theta2`), not the elbow angle relative to
-  link 1. `Arm.getAngles()`/`getVelocities()` subtract the first stage for the
-  relative elbow coordinate used by control, gravity, and Mechanism2d;
-  `physics.py` writes that absolute sum back to the encoder sim.
+- The arm uses the first Spark MAX motor's relative encoder in each stage,
+  scaled by the 1/60 gearbox. Startup assumes the arm is physically at home
+  (`theta1 = pi/2`, `theta2 = pi`) and seeds both encoders there; angles are
+  continuous and unwrapped. `physics.py` starts `_ArmSim` at home and writes
+  joint positions/velocities directly to those first-motor encoder sims.
 - `Arm.periodic` owns the arm control loop: it advances both profiled PIDs,
   adds the two-link gravity feedforward, and writes voltage every tick.
   Commands only move the goal (`setGoal`), and `goTo`/`extendArm`/`retractArm`
