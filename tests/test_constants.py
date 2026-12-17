@@ -1,7 +1,7 @@
 """Physical unit and wiring-invariant checks on constants.py.
 
 These are pure-Python and never touch the HAL. Hardware facts (the 4" wheel,
-MK4i L2 6.75:1 drive ratio, and 4:1 / 10:1 arm encoders) are written as
+MK4i L2 6.75:1 drive ratio, and 1/60 arm motor gearing) are written as
 independent literals so the derived constants cannot merely agree with their
 own definitions.
 """
@@ -14,8 +14,7 @@ from constants import ArmConstants, DriveConstants, ModuleConstants
 
 _FOUR_INCH_WHEEL_METERS = 4.0 * 0.0254
 _MK4I_L2_DRIVE_GEAR_RATIO = 6.75
-_FIRST_ARM_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 4.0
-_SECOND_ARM_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 10.0
+_ARM_MOTOR_TO_JOINT_RATIO = 1.0 / 60.0
 
 
 def test_drive_encoder_converts_motor_turns_and_rpm_to_wheel_motion() -> None:
@@ -34,20 +33,28 @@ def test_drive_encoder_converts_motor_turns_and_rpm_to_wheel_motion() -> None:
     )
 
 
-def test_arm_encoder_factors_convert_raw_turns_and_rpm_to_joint_units() -> None:
-    """Arm encoders use the measured 4:1 and 10:1 rad-per-turn gearing."""
-    assert ArmConstants.kAbsEncoderPosistionConversionFactor1 == pytest.approx(
-        _FIRST_ARM_ENCODER_RADIANS_PER_TURN
-    )
-    assert ArmConstants.kAbsEncoderVelocityConversionFactor1 == pytest.approx(
-        _FIRST_ARM_ENCODER_RADIANS_PER_TURN / 60.0
-    )
-    assert ArmConstants.kAbsEncoderPosistionConversionFactor2 == pytest.approx(
-        _SECOND_ARM_ENCODER_RADIANS_PER_TURN
-    )
-    assert ArmConstants.kAbsEncoderVelocityConversionFactor2 == pytest.approx(
-        _SECOND_ARM_ENCODER_RADIANS_PER_TURN / 60.0
-    )
+def test_arm_encoder_factors_convert_motor_turns_and_rpm_to_joint_units() -> None:
+    """Each stage's 1/60 gearbox scales motor rotations and RPM to joint units."""
+    expected_position = 2.0 * math.pi * _ARM_MOTOR_TO_JOINT_RATIO
+    expected_velocity = expected_position / 60.0
+    for position_factor, velocity_factor in (
+        (
+            ArmConstants.kFirstStageEncoderPositionFactor,
+            ArmConstants.kFirstStageEncoderVelocityFactor,
+        ),
+        (
+            ArmConstants.kSecondStageEncoderPositionFactor,
+            ArmConstants.kSecondStageEncoderVelocityFactor,
+        ),
+    ):
+        assert position_factor == pytest.approx(expected_position)
+        assert velocity_factor == pytest.approx(expected_velocity)
+
+
+def test_arm_home_angles_define_shoulder_up_and_elbow_folded_back() -> None:
+    """Home is shoulder up (90 deg) with the elbow folded back (180 deg)."""
+    assert ArmConstants.kFirstStageHomeAngle == pytest.approx(math.pi / 2.0)
+    assert ArmConstants.kSecondStageHomeAngle == pytest.approx(math.pi)
 
 
 def test_module_locations_are_four_distinct_symmetric_corners() -> None:

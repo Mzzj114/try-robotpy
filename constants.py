@@ -57,13 +57,18 @@ class DriveConstants:
 
 class ArmConstants:
     kFirstStageMotorIDs = [4, 5, 6]
-    kFirstStageAbsEncoderID = 14
     kFirstStageGearRatio = 1/60
     kGrabberGearRatio= 7/24
 
+    # Both joints use the Spark MAX relative encoder on the first motor in
+    # their stage group. The arm is placed at home before startup, where the
+    # first stage points up and the second stage is folded back down along it.
+    kFirstStageHomeAngle = math.pi / 2.0
+    kSecondStageHomeAngle = math.pi
+
     # TODO: tune all gains below with the real robot or make realistic assumptions with sim
     
-    kFirstStageArmP = 4.0
+    kFirstStageArmP = 3.0
     kFirstStageArmI = 0.0
     kFirstStageArmD = 0.0
 
@@ -73,10 +78,16 @@ class ArmConstants:
     kFirstStageArmG2 = 0.3
 
     kSecondStageMotorIDs = [7, 8, 9]
-    kSecondStageAbsEncoderID = 17
     kSecondStageGearRatio = 1/60
+
+    # One motor turn is 1/60 of a joint turn. Spark MAX velocity is in RPM,
+    # so the velocity factor is the position factor divided by 60 seconds.
+    kFirstStageEncoderPositionFactor = 2.0 * math.pi * kFirstStageGearRatio
+    kFirstStageEncoderVelocityFactor = kFirstStageEncoderPositionFactor / 60.0
+    kSecondStageEncoderPositionFactor = 2.0 * math.pi * kSecondStageGearRatio
+    kSecondStageEncoderVelocityFactor = kSecondStageEncoderPositionFactor / 60.0
     
-    kSecondStageArmP = 4.0
+    kSecondStageArmP = 3.0
     kSecondStageArmI = 0.0
     kSecondStageArmD = 0.0
 
@@ -92,19 +103,6 @@ class ArmConstants:
     # duty into an encoder velocity. It only affects the dashboard readout, so
     # a plausible placeholder is enough until the real motor is known.
     kGrabberFreeSpeedRpm = 6000.0
-
-    # TODO: confirm on real arm; also confirm if 1st and 2nd stage have the same conversion factor
-    # The first-stage encoder reads theta1 from horizontal. The mounted
-    # second-stage encoder reads the absolute angle of link 2 with respect to
-    # the robot base (theta1 + theta2); Arm.getAngles()/getVelocities()
-    # subtract the first stage to get the relative elbow angle/velocity.
-    kAbsEncoderPosistionConversionFactor1 = 2 * math.pi / 4
-    kAbsEncoderVelocityConversionFactor1 = 2 * math.pi / 4 / 60
-
-    kAbsEncoderPosistionConversionFactor2 = 2 * math.pi / 10
-    kAbsEncoderVelocityConversionFactor2 = 2 * math.pi / 10 / 60
-
-    kMotorPosistionConversionFactor = 2 * math.pi * kFirstStageGearRatio
 
     kMaxAngularSpeed = 0.1 * math.pi  # rad/s
     kModuleMaxAngularAcceleration = 0.2 * math.pi
@@ -132,16 +130,13 @@ class ArmConstants:
     kSecondStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the elbow
 
     # Mechanical joint travel, in radians. First stage theta1 is measured from
-    # horizontal; second stage limits bound the relative elbow angle theta2
-    # (relative to link 1), not the base-absolute encoder reading. One encoder
-    # turn maps to kAbsEncoderPosistionConversionFactor{1,2} radians of arm travel,
-    # so the real arm must stay below the wrap point (or the encoder needs a
-    # zero offset).
+    # horizontal; second stage limits bound the relative elbow angle theta2.
+    # The relative encoders are continuous, so travel is limited only by the
+    # mechanism, not by sensor wrapping.
     kFirstStageMinAngle = math.radians(-105)
     kFirstStageMaxAngle = math.radians(150)
 
-    # TODO: placeholder second stage travel; measure it from the CAD and keep
-    # the absolute encoder readings inside the wrap range, not just theta2.
+    # TODO: placeholder second stage travel; measure it from the CAD.
     kSecondStageMinAngle = math.radians(-440)
     kSecondStageMaxAngle = math.radians(260)
 
