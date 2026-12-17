@@ -15,8 +15,6 @@ from constants import ArmConstants
 from physics import _ArmSim
 
 _GRAVITY = 9.81
-_FIRST_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 4.0
-_SECOND_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 10.0
 
 
 def _reference_mass_matrix(theta2: float) -> tuple[float, float, float]:
@@ -182,30 +180,14 @@ def test_coupled_inertia_matches_two_link_reference(theta2: float) -> None:
     assert sim.omega2 == pytest.approx(0.0, abs=5e-3)
 
 
-def test_encoders_report_absolute_second_link_position_in_turns() -> None:
-    """Raw Spark MAX turns follow the physical 4:1 and 10:1 encoder gearing."""
-    sim = _ArmSim(theta1=0.5, theta2=0.3)
+def test_arm_sim_starts_at_the_home_pose() -> None:
+    """Simulation starts at shoulder up, elbow folded back, and at rest."""
+    sim = _ArmSim()
 
-    assert sim.first_stage_encoder_rotations == pytest.approx(
-        0.5 / _FIRST_ENCODER_RADIANS_PER_TURN
-    )
-    assert sim.second_stage_encoder_rotations == pytest.approx(
-        (0.5 + 0.3) / _SECOND_ENCODER_RADIANS_PER_TURN
-    )
-
-
-def test_encoder_velocities_are_reported_in_motor_rpm() -> None:
-    """The encoder velocity values use the raw motor-shaft RPM unit."""
-    sim = _ArmSim(theta1=0.5, theta2=0.3)
-    sim.omega1 = 1.2
-    sim.omega2 = 0.8
-
-    assert sim.first_stage_encoder_rpm == pytest.approx(
-        1.2 * 60.0 / _FIRST_ENCODER_RADIANS_PER_TURN
-    )
-    assert sim.second_stage_encoder_rpm == pytest.approx(
-        (1.2 + 0.8) * 60.0 / _SECOND_ENCODER_RADIANS_PER_TURN
-    )
+    assert sim.theta1 == pytest.approx(ArmConstants.kFirstStageHomeAngle)
+    assert sim.theta2 == pytest.approx(ArmConstants.kSecondStageHomeAngle)
+    assert sim.omega1 == 0.0
+    assert sim.omega2 == 0.0
 
 
 @pytest.mark.parametrize("voltage", [12.0, -12.0])

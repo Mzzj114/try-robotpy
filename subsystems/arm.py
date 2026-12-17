@@ -18,11 +18,11 @@ on the elbow angle and vice versa:
     V1_gravity = kGa*cos(theta1) + kGb*cos(theta1 + theta2)
     V2_gravity = kG *cos(theta1 + theta2)
 
-Hardware angle convention: the first-stage absolute encoder reads theta1, but
-the mounted second-stage encoder reads the absolute angle of link 2 with
-respect to the robot base, phi2 = theta1 + theta2. `getAngles()` and
-`getVelocities()` subtract the first stage so the rest of the subsystem works
-in the relative elbow coordinate theta2 used by the model and Mechanism2d.
+Hardware angle convention: each joint is measured by the Spark MAX relative
+encoder on the first motor of its stage group. The arm is placed at home
+before startup (theta1 = +90 deg, theta2 = 180 deg), and each encoder is seeded
+to that joint angle at initialization. Angles are continuous and unwrapped;
+the 1/60 gearbox scales motor rotations to joint radians.
 
 `wpimath.controller.ArmFeedforward` can only express a single kG*cos(angle)
 term, so it is constructed with kG = 0 and the gravity voltage is added here.
@@ -51,9 +51,8 @@ def gravity_voltages(
     """Gravity feedforward voltage for both joints of the two-link arm.
 
     :param first_stage_angle: theta1 in radians, 0 = horizontal, CCW positive.
-    :param second_stage_angle: theta2 in radians relative to link 1, 0 means
-        the upper link is collinear with the lower link. This is the derived
-        joint angle, not the raw base-absolute second-stage encoder reading.
+    :param second_stage_angle: theta2 in radians relative to link 1; 0 means
+        the upper link is collinear with the lower link.
     :param first_stage_g1: optional shoulder cos(theta1) gain in volts; defaults
         to ``ArmConstants.kFirstStageArmG1``.
     :param first_stage_g2: optional shoulder cos(theta1+theta2) gain in volts;
@@ -112,19 +111,25 @@ class Arm(commands2.Subsystem):
             # configuration
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
-            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
+            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kCoast)
             arm_config.smartCurrentLimit(ModuleConstants.kDriveCurrentLimit)
             arm_config.encoder.positionConversionFactor(
-                ArmConstants.kMotorPosistionConversionFactor
+                ArmConstants.kFirstStageEncoderPositionFactor
             )
             arm_config.encoder.velocityConversionFactor(
-                ArmConstants.kMotorPosistionConversionFactor
+                ArmConstants.kFirstStageEncoderVelocityFactor
             )
             self._first_stage_arm_motors[-1].configure(
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
                 rev.PersistMode.kNoPersistParameters,
             )
+
+        # Startup assumes the arm is physically at home; seed the lead motor's
+        # relative encoder so continuous joint tracking starts from that pose.
+        self._first_stage_arm_motors[0].getEncoder().setPosition(
+            ArmConstants.kFirstStageHomeAngle
+        )
 
         for canID in ArmConstants.kSecondStageMotorIDs:
             self._second_stage_arm_motors.append(
@@ -134,14 +139,14 @@ class Arm(commands2.Subsystem):
             # configuration
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
-            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
+            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kCoast)
             arm_config.inverted(True)
             arm_config.smartCurrentLimit(ModuleConstants.kDriveCurrentLimit)
             arm_config.encoder.positionConversionFactor(
-                2.0 * math.pi * ArmConstants.kSecondStageGearRatio
+                ArmConstants.kSecondStageEncoderPositionFactor
             )
             arm_config.encoder.velocityConversionFactor(
-                2.0 * math.pi * ArmConstants.kSecondStageGearRatio
+                ArmConstants.kSecondStageEncoderVelocityFactor
             )
             self._second_stage_arm_motors[-1].configure(
                 arm_config,
@@ -149,23 +154,9 @@ class Arm(commands2.Subsystem):
                 rev.PersistMode.kNoPersistParameters,
             )
 
-        # The first-stage encoder measures theta1. The second-stage encoder is
-        # mounted to measure link 2's absolute angle in the robot base frame
-        # (theta1 + theta2), so getAngles()/getVelocities() subtract the first
-        # stage to expose the relative elbow angle theta2.
-        # We instantiate the absolute encoders as if they were primary encoders of 2 brushed motors;
-        # We do this becuase we don't have alternate encoder adapters.
-        # See https://docs.revrobotics.com/rev-crossover-products/sensors/tbe/v1/application-examples#brushed-motors
-        self._first_stage_encoder_motor = rev.SparkMax(
-            ArmConstants.kFirstStageAbsEncoderID,
-            rev.SparkLowLevel.MotorType.kBrushed,
+        self._second_stage_arm_motors[0].getEncoder().setPosition(
+            ArmConstants.kSecondStageHomeAngle
         )
-        self._first_stage_absolute_encoder = self._first_stage_encoder_motor.getEncoder()
-        self._second_stage_encoder_motor = rev.SparkMax(
-            ArmConstants.kSecondStageAbsEncoderID,
-            rev.SparkLowLevel.MotorType.kBrushed,
-        )
-        self._second_stage_absolute_encoder = self._second_stage_encoder_motor.getEncoder()
 
         # Controllers. Both joints share the same motion profile limits; give
         # the elbow its own constraints if it turns out slower in practice.
@@ -283,9 +274,7 @@ class Arm(commands2.Subsystem):
 
         # Mechanism2d: green is where the arm is, red is where the profiles
         # want it. A child ligament's angle is measured relative to its parent,
-        # which matches theta2. getAngles() has already converted the
-        # base-absolute second-stage encoder reading into that relative elbow
-        # angle, so the drawn second-stage angle needs no further conversion.
+        # which matches the relative elbow coordinate theta2 directly.
         # Dimensions are in meters.
         first_stage_angle, second_stage_angle = self.getAngles()
 
@@ -338,9 +327,9 @@ class Arm(commands2.Subsystem):
         :param first_stage_angle: desired theta1 in radians. Zero is the arm
             horizontal and facing front of the robot; positive raises it.
         :param second_stage_angle: desired theta2 in radians, relative to the
-            first stage. Zero means the second stage is folded parallel to the
-            first stage; positive follows the first stage's direction. This is
-            the relative joint coordinate, not the base-absolute encoder angle.
+            first stage. Zero means the second stage is collinear/straight with
+            the first stage; positive follows the first stage's direction, and
+            180 deg is folded back along it.
         """
         self._goal = (
             min(
@@ -663,40 +652,31 @@ class Arm(commands2.Subsystem):
         wpilib.SmartDashboard.putNumber("Arm/Grabber Motor Velocity (rpm)", self._grabbermotor.getEncoder().getVelocity())
 
     def getAngles(self) -> tuple[float, float]:
-        """Return (first stage angle, second stage relative angle) in radians.
+        """Return continuous ``(theta1, theta2)`` joint angles in radians.
 
-        The second-stage absolute encoder measures the absolute angle of link 2
-        with respect to the robot base, i.e. ``theta1 + theta2``. Subtract the
-        first-stage angle to recover the elbow joint angle ``theta2`` relative
-        to link 1 that the controller, gravity model and Mechanism2d use.
+        Read directly from the first motor's relative encoder in each stage.
+        No wrapping or shoulder-angle conversion is applied.
         """
-        angle1 = (
-            self._first_stage_absolute_encoder.getPosition()
-            * ArmConstants.kAbsEncoderPosistionConversionFactor1
+        first_stage_angle = (
+            self._first_stage_arm_motors[0].getEncoder().getPosition()
         )
-        absolute_angle2 = (
-            self._second_stage_absolute_encoder.getPosition()
-            * ArmConstants.kAbsEncoderPosistionConversionFactor2
+        second_stage_angle = (
+            self._second_stage_arm_motors[0].getEncoder().getPosition()
         )
-        angle2 = absolute_angle2 - angle1
-        return angle1, angle2
+        return first_stage_angle, second_stage_angle
 
     def getVelocities(self) -> tuple[float, float]:
-        """Return (first stage, second stage relative) velocities in rad/s.
+        """Return continuous ``(theta1, theta2)`` joint velocities in rad/s.
 
-        The second-stage encoder reports the absolute angular velocity of link
-        2, so subtract the first-stage angular velocity for the elbow rate.
+        Read directly from the first motor's relative encoder in each stage.
         """
-        omega1 = (
-            self._first_stage_absolute_encoder.getVelocity()
-            * ArmConstants.kAbsEncoderVelocityConversionFactor1
+        first_stage_velocity = (
+            self._first_stage_arm_motors[0].getEncoder().getVelocity()
         )
-        absolute_omega2 = (
-            self._second_stage_absolute_encoder.getVelocity()
-            * ArmConstants.kAbsEncoderVelocityConversionFactor2
+        second_stage_velocity = (
+            self._second_stage_arm_motors[0].getEncoder().getVelocity()
         )
-        omega2 = absolute_omega2 - omega1
-        return omega1, omega2
+        return first_stage_velocity, second_stage_velocity
 
     def getFirstStageMotors(self) -> list[rev.SparkMax]:
         """Return the first stage Spark MAX controllers (simulation access)."""
@@ -705,14 +685,6 @@ class Arm(commands2.Subsystem):
     def getSecondStageMotors(self) -> list[rev.SparkMax]:
         """Return the second stage Spark MAX controllers (simulation access)."""
         return self._second_stage_arm_motors
-
-    def getFirstStageEncoderMotor(self) -> rev.SparkMax:
-        """Return the Spark MAX acting as the first-stage encoder (simulation access)."""
-        return self._first_stage_encoder_motor
-
-    def getSecondStageEncoderMotor(self) -> rev.SparkMax:
-        """Return the Spark MAX acting as the second-stage encoder (simulation access)."""
-        return self._second_stage_encoder_motor
 
     def getGrabberMotor(self) -> rev.SparkMax:
         """Return the grabber Spark MAX controller (simulation access)."""
