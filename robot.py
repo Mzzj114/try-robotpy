@@ -15,7 +15,7 @@ from commands.tune_path_pid import TunePathRotationPID, TunePathTranslationPID
 from commands.tune_pid import TuneDrivePID, TuneTurnFF, TuneTurnPID
 from constants import AutoConstants, OIConstants
 
-from debug_console import DebugConsole
+from debug_agent import DebugAgent
 from subsystems.swerve_drive import SwerveDrive
 from subsystems.arm import Arm
 from commands.arm_auto import getArmAuto
@@ -76,10 +76,8 @@ class Robot(commands2.TimedCommandRobot):
             "Test/Module State", ModuleTestCommand(self.swerve)
         )
 
-        # Test-only NetworkTables Python REPL (/Debug/Cmd -> /Debug/Out).
-        self.debug = DebugConsole(self)
-
-        print("[robotInit] Swerve drive and teleop command ready")
+        # Test-only NetworkTables Python REPL
+        self.debug = DebugAgent(self)
 
     def configureKeybinds(self) -> None:
 
@@ -150,9 +148,6 @@ class Robot(commands2.TimedCommandRobot):
         """Run the command scheduler and publish driver input every loop."""
         commands2.CommandScheduler.getInstance().run()
 
-        # Execute any pending debug console command.
-        self.debug.periodic()
-
         # Raw controller axes; confirms the sticks are read and centered.
         wpilib.SmartDashboard.putNumber(
             "Driver/Left X", self.driver_controller.getLeftX()
@@ -175,6 +170,8 @@ class Robot(commands2.TimedCommandRobot):
         wpilib.SmartDashboard.putNumber(
             "Swerve/Navx Angle", self.swerve.getRotation2d().degrees()
         )
+        
+        self.debug.periodic()
 
 
     def disabledInit(self) -> None:
