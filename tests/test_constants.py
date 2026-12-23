@@ -1,10 +1,4 @@
-"""Physical unit and wiring-invariant checks on constants.py.
-
-These are pure-Python and never touch the HAL. Hardware facts (the 4" wheel,
-MK4i L2 6.75:1 drive ratio, and 1/60 arm motor gearing) are written as
-independent literals so the derived constants cannot merely agree with their
-own definitions.
-"""
+"""Pure-Python unit and wiring checks on constants.py using independent literals."""
 
 import math
 

@@ -1,302 +1,183 @@
 # AGENTS.md
 
-Agent guidance for the `try-robotpy` RobotPy project.
+Working notes for Team 8326's `try-robotpy` project.
 
-## Project overview
+## What this repo is
 
-This is a small FRC RobotPy 2026 test project using the command-based framework.
-It simulates and controls an MK4i swerve drivetrain built from Spark MAX motor
-controllers, NEO Vortex drive motors, NEO 550 azimuth motors, and CTRE CANcoder
-absolute encoders. The project targets the 2027 FRC season, with the roboRIO
-platform in mind.
+This is a command-based RobotPy 2026 testbed targeting the 2027 FRC season on a roboRIO. It drives an MK4i L2 swerve chassis and a two-stage arm with a grabber.
 
-Current capabilities:
+Hardware and software stack:
 
-- Field-oriented and robot-relative swerve teleop.
-- `SwerveDrive4PoseEstimator` odometry with three Limelight MegaTag2 cameras
-  fused through a NavX gyro heading.
-- PathPlanner autonomous routines and path following, configured through
-  `deploy/pathplanner/`.
-- Steering SysId characterization and live SmartDashboard PID/FF tuning.
-- A NetworkTables debug console for on-robot Python evaluation (test only).
+- Team 8326, set in `.wpilib/wpilib_preferences.json`.
+- RobotPy 2026.2.2 on Python 3.14. Activate `.venv\Scripts\activate` before running commands.
+- Vendor libraries in `pyproject.toml`: `robotpy-rev==2026.0.4`, `phoenix6==26.3.0`, `robotpy-navx==2026.0.1.1`, `robotpy-pathplannerlib==2026.1.2`.
+- Swerve: four MK4i modules using Spark MAX controllers, NEO Vortex drive motors, NEO 550 azimuth motors, CTRE CANcoders, and a NavX gyro on MXP SPI.
+- Vision: three Limelight cameras publishing MegaTag2 poses over NetworkTables.
+- Arm: two stages of three NEO Vortex motors on 1/60 gearboxes, tracked by the lead Spark MAX relative encoder in each stage, plus a single Spark MAX grabber.
 
-Key facts:
+## Commands
 
-- Team number: 8326 (`.wpilib/wpilib_preferences.json`)
-- Season target: 2027 FRC
-- Platform: roboRIO / RobotPy 2026.2.2
-- Python: 3.14.0 locally; roboRIO 2026 requires Python 3.14
-- Virtual environment: `.venv` in the project root
-- Vendor packages: `robotpy-rev==2026.0.4`, `phoenix6==26.3.0`,
-  `robotpy-navx==2026.0.1.1`, `robotpy-pathplannerlib==2026.1.2`
+Run everything through `python -m robotpy`. Do not call `python robot.py sim` or `wpilib.run(Robot)`, both are deprecated in RobotPy 2026.
 
-## Quick start
+| Task | Command |
+|------|---------|
+| Sync roboRIO cache | `python -m robotpy sync` |
+| Deploy to roboRIO | `python -m robotpy deploy` |
+| Run GUI sim | `python -m robotpy sim` |
+| Run headless sim | `python -m robotpy sim --nogui` |
+| Run all tests | `python -m robotpy test` |
+| Filter tests | `python -m robotpy test -k <pattern>` |
 
-Activate the virtual environment before running any RobotPy command:
-
-```powershell
-.venv\Scripts\activate
-```
-
-Common commands:
-
-| Action | Command |
-|--------|---------|
-| Sync dependencies to the roboRIO cache | `python -m robotpy sync` |
-| Deploy to the roboRIO | `python -m robotpy deploy` |
-| GUI simulation | `python -m robotpy sim` |
-| Headless simulation | `python -m robotpy sim --nogui` |
-| Run unit tests | `python -m robotpy test` |
-| Run selected tests | `python -m robotpy test -k <pattern>` |
-
-Important: use `python -m robotpy`, not the older `python robot.py sim` or
-`wpilib.run(Robot)` entry points. Those are deprecated in RobotPy 2026.
-
-## Project structure
+## Layout
 
 ```
 try-robotpy/
-├── .agents/skills/frc-robotics-py/  # Project AI skill and FRC references
-├── .venv/                  # Python virtual environment
-├── commands/               # Command-based commands
-│   ├── __init__.py
-│   ├── module_test.py      # Manual single-module bring-up command
-│   ├── swerve_drive.py     # Default swerve teleop command
-│   ├── sysid.py            # Steering SysId commands
-│   ├── tune_path_pid.py    # Live PathPlanner translation/rotation tuning
-│   └── tune_pid.py         # Live drive/steering PID + steering FF tuning
-├── constants.py            # Hardware, vision, SysId, auto, and OI constants
-├── debug_console.py        # NetworkTables eval/exec console (test only)
-├── deploy/pathplanner/     # PathPlanner settings, autos, paths, navgrid
-├── limelight-maps/         # Custom .fmap files and coordinate notes
-├── physics.py              # pyfrc physics engine (must be in project root)
-├── pyproject.toml          # RobotPy dependencies and component configuration
-├── requirements.txt        # pip freeze output (UTF-16 LE encoded)
-├── robot.py                # Robot class (commands2.TimedCommandRobot)
-├── subsystems/             # Subsystems
-│   ├── __init__.py
-│   ├── limelight.py        # NetworkTables MegaTag2 client
-│   ├── swerve_drive.py     # Swerve drivetrain (kinematics + odometry + vision)
-│   └── swerve_module.py    # Single MK4i swerve module
-├── sysid-results.md        # Measured drive characterization results
-└── tests/
-    ├── __init__.py
-    ├── test_basic.py       # Robot startup / mode smoke tests
-    ├── test_constants.py   # Unit conversions and wiring-order checks
-    ├── test_kinematics.py  # Swerve kinematics round-trip checks
-    ├── test_swerve_sim.py  # Simulation-backed drivetrain and auto tests
-    └── test_sysid.py       # Steering SysId command wiring smoke test
+├── commands/
+│   ├── align_to_pose.py     # Field-relative pose alignment PID
+│   ├── arm_auto.py          # Registers named commands and loads the auto
+│   ├── module_test.py       # Single-module dashboard test
+│   ├── swerve_drive.py      # Default teleop drive command
+│   ├── sysid.py             # Steering SysId routines
+│   ├── tune_path_pid.py     # Live PathPlanner translation/rotation tuning
+│   ├── tune_pid.py          # Live module drive/turn PID and turn FF tuning
+│   └── turtlemode.py        # Slow-mode command
+├── subsystems/
+│   ├── arm.py               # Two-stage arm, grabber, live dashboard tuning
+│   ├── limelight.py         # NetworkTables MegaTag2 client
+│   ├── swerve_drive.py      # Swerve kinematics, odometry, vision, PathPlanner
+│   └── swerve_module.py     # Single MK4i module
+├── deploy/pathplanner/      # PathPlanner settings, autos, paths, navgrid
+├── docs/                    # Arm control notes, custom .fmap files, SysId data
+├── tests/                   # Pure-Python, pyfrc smoke, and sim tests
+├── constants.py             # CAN IDs, geometry, gains, vision, auto, OI
+├── debug_console.py         # Remote Python eval over NetworkTables, test only
+├── physics.py               # pyfrc physics engine, must stay in repo root
+├── pyproject.toml           # RobotPy version, components, vendor deps
+└── robot.py                 # TimedCommandRobot entry point
 ```
 
-`physics.py` must stay in the project root. pyfrc looks for it there; placing
-it under `sim/physics.py` causes a `Cannot enable physics support` error.
+Keep `physics.py` in the project root. Moving it into a subfolder makes pyfrc fail with `Cannot enable physics support`.
 
-Generated or local-only paths are gitignored: `logs/`, `recordings/`,
-`ctre_sim/`, `simgui*.json`, `.omo/`, and `opencode.jsonc`. Dashboard layouts
-that are shared are tracked (`elastic-layout.json`, `networktables.json`).
+`logs/`, `recordings/`, `ctre_sim/`, `simgui*.json`, `.omo/`, and `opencode.jsonc` are gitignored. Shared dashboard layouts `elastic-layout.json` and `networktables.json` stay tracked.
 
-## Architecture notes
+## How the code fits together
 
-- `robot.py` constructs `SwerveDrive`, sets the default `SwerveDriveCommand`
-  (field-relative Xbox input), preloads `PathPlannerAuto` in `robotInit`, and
-  registers the tuning commands under `Tune/` and `Test/` on SmartDashboard.
-- `AutoBuilder.configure(...)` is called once in `SwerveDrive.__init__`, so the
-  subsystem is the single owner of PathPlanner configuration.
-- `SwerveDrive.periodic` refreshes each CANcoder once, updates the pose
-  estimator, fuses vision, and updates the `Field2d` visualization every loop.
-- The arm uses the first Spark MAX motor's relative encoder in each stage,
-  scaled by the 1/60 gearbox. Startup assumes the arm is physically at home
-  (`theta1 = pi/2`, `theta2 = pi`) and seeds both encoders there; angles are
-  continuous and unwrapped. `physics.py` starts `_ArmSim` at home and writes
-  joint positions/velocities directly to those first-motor encoder sims.
-- `Arm.periodic` owns the arm control loop: it advances both profiled PIDs,
-  adds the two-link gravity feedforward, and writes voltage every tick.
-  Commands only move the goal (`setGoal`), and `goTo`/`extendArm`/`retractArm`
-  end on `atGoal`. Do not move that loop into a default command — any command
-  requiring the arm would preempt it and freeze the arm on a stale voltage.
-- PathPlanner named commands are registered in `robotInit` **before**
-  `getArmAuto()`. PathPlanner resolves names while parsing the `.auto` file
-  inside `PathPlannerAuto.__init__`, and a missing name is only a warning, so
-  registering late silently drops steps from an auto.
-- Dashboard telemetry is deliberately slower than control:
-  `publishTelemetry` runs at 10 Hz and `publishSlowTelemetry` at 1 Hz through
-  `addPeriodic`. Keep new high-rate work out of these paths.
-- Both swerve control loops run on the roboRIO and output voltage to the Spark
-  MAX controllers. The Spark MAX onboard closed-loop controllers are not used.
-- `physics.py` drives the simulated robot from the last commanded chassis
-  speeds, then updates the simulated Spark MAX encoders, CANcoder positions, and
-  NavX yaw so odometry tracks the physics pose.
-- Drive motor characterization values live in `sysid-results.md` and are
-  consolidated into `ModuleConstants` in `constants.py`.
+`robot.py` builds `SwerveDrive` and `Arm`, loads the auto via `getArmAuto()`, binds the Xbox controller, and puts tuning commands on SmartDashboard under `Tune/` and `Test/`.
 
-## Code style
+`SwerveDrive` owns `AutoBuilder.configure(...)` inside `__init__`. Every loop in `SwerveDrive.periodic`, it refreshes each CANcoder once, updates `SwerveDrive4PoseEstimator`, fuses any fresh Limelight frames, and updates `Field2d`.
 
-- Declare types for function parameters and return values.
-- Keep docstrings concise but include units and expected ranges where relevant.
-- Write comments for obscure calculations or professional concepts (e.g. PID,
-  kinematics, odometry, vision fusion).
-- Leave comments and reference links at the top of complex files.
-- Prefer explicit configuration objects (for example `rev.SparkMaxConfig` and
-  Phoenix 6 config classes) over multiple individual setter calls.
-- Keep CAN IDs, Limelight names/IPs, and other hardware constants in
-  `constants.py` so they are easy to update when wiring changes.
-- Use SI units internally (meters, radians, seconds) and name constants with
-  units, e.g. `kMaxSpeedMetersPerSecond`.
-- Tuned gains belong back in `constants.py`; SmartDashboard edits only last for
-  the current process.
+Both swerve control loops run on the roboRIO and send voltage to the Spark MAX controllers. We do not use the Spark MAX onboard closed-loop controllers.
+
+`Arm.periodic` owns the arm control loop. Every tick while enabled, it steps both profiled PIDs, adds two-link gravity feedforward, and writes motor voltages. Commands only call `setGoal`, and `goTo`, `extendArm`, and `retractArm` end on `atGoal`. Keep this loop in `periodic`, not in a default command. A default command would get preempted by any command requiring `Arm`, freezing the arm on stale voltage.
+
+Arm startup assumes the mechanism sits at home, with `theta1 = pi/2` and `theta2 = pi`. `Arm.__init__` seeds the first motor's relative encoder in each stage to those angles and tracks unwrapped continuous radians. `physics.py` starts `_ArmSim` at the same home pose and writes joint positions and velocities straight into those lead encoder sims.
+
+`commands/arm_auto.py` registers PathPlanner named commands before constructing `PathPlannerAuto`. PathPlanner resolves names while parsing the `.auto` file inside `PathPlannerAuto.__init__`, and a missing name only logs a warning, silently dropping steps.
+
+Dashboard telemetry runs slower than control through `addPeriodic`. `SwerveDrive.publishTelemetry`, `Arm.publishTelemetry`, and `Arm.updateDashboardTuning` run at 10 Hz, and `SwerveDrive.publishSlowTelemetry` runs at 1 Hz. Do not put fast control work in those callbacks.
+
+`physics.py` moves the simulated chassis from the last commanded `ChassisSpeeds`, then updates the simulated drive encoders, CANcoders, and NavX yaw so odometry matches the physics pose. It also steps the coupled two-link arm model and mirrors grabber duty into the grabber encoder.
+
+## Code conventions
+
+- Type-annotate function parameters and return values.
+- Keep docstrings short. Include units and expected ranges when they matter.
+- Comment non-obvious math, coordinate conventions, and hardware quirks. Skip comments that just restate the code.
+- Put reference links at the top of complex files.
+- Use explicit config objects like `rev.SparkMaxConfig` instead of scattered setters.
+- Keep CAN IDs, Limelight names, and hardware measurements in `constants.py`.
+- Use SI units internally and include the unit in constant names, such as `kMaxSpeedMetersPerSecond`.
+- Copy tuned dashboard gains back into `constants.py`. SmartDashboard edits vanish on restart.
 
 ## Testing
 
-Run the test suite before committing:
+Run `python -m robotpy test` before committing. The suite has three kinds of tests:
 
-```powershell
-python -m robotpy test
-```
+- Pure-Python math and constant checks that never touch the HAL (`test_constants.py`, `test_arm_control.py`, `test_arm_model.py`).
+- pyfrc smoke and wiring checks (`test_basic.py`, `test_sysid.py`).
+- Full simulation tests backed by `physics.py` (`test_swerve_sim.py`, `test_arm_sim_wiring.py`, `test_arm_tuning.py`, `test_grabber_sim.py`).
 
-The suite has three layers:
+To smoke-test without a window, run `python -m robotpy sim --nogui` for 10 to 20 seconds and check that init completes and the scheduler stays alive.
 
-- Pure-Python checks (`test_constants.py`, `test_kinematics.py`) that never
-  touch the HAL.
-- pyfrc smoke tests (`test_basic.py`, `test_sysid.py`).
-- Simulation-backed tests (`test_swerve_sim.py`) that run the real robot code
-  under the simulated HAL and rely on `physics.py`.
+## Tuning and controls
 
-For a quick behavioral smoke test without the GUI:
+Current teleop bindings in `robot.py`:
 
-```powershell
-python -m robotpy sim --nogui
-```
+- Left stick translates and right stick X rotates, field-oriented.
+- X pathfinds to `AutoConstants.kDriveToOriginPose`, then runs `AlignToPose`.
+- Y holds `AlignToPose` toward `AutoConstants.kDriveToOriginPose`.
+- A extends the arm when pressed and retracts it when released.
 
-Let it run for 10-20 seconds to confirm the robot initializes and the command
-scheduler stays alive.
+SmartDashboard tuning entries:
 
-## Tuning and characterization
+- `Tune/Tune Drive PID`, `Tune/Tune Turn PID`, and `Tune/Tune Turn FF` exercise the front-left module with live gains under `PID/Drive`, `PID/Turn`, and `PID/Turn FF`.
+- `Tune/Tune Path Translation PID` and `Tune/Tune Path Rotation PID` follow `Tune Translatoin PID.path` and `Tune Rotational PID.path`. Yes, `Translatoin` is misspelled in both the filename and `kTuneTranslationPathName`, so update them together if you fix it.
+- Arm goals and gains tune live under `Arm/First Stage Goal (deg)`, `Arm/Second Stage Goal (deg)`, `PID/Arm First Stage`, `PID/Arm Second Stage`, `PID/Arm First Stage FF`, and `PID/Arm Second Stage FF`.
+- Steering SysId bindings and `DataLogManager` startup are commented out in `robot.py`. Uncomment `startDataloger()` and `configureSysidKeybinds()` before characterizing steering.
+- The active auto is `Arm Auto` in `deploy/pathplanner/autos/`. `RobotConfig.fromGUISettings()` reads `deploy/pathplanner/settings.json`, so keep robot geometry up to date in the PathPlanner GUI.
 
-- `Tune/Tune Drive PID`, `Tune/Tune Turn PID`, and `Tune/Tune Turn FF` run a
-  response on the front-left module and expose gains under `PID/Drive`,
-  `PID/Turn`, and `PID/Turn FF`.
-- `Tune/Tune Path Translation PID` and `Tune/Tune Path Rotation PID` follow
-  `deploy/pathplanner/paths/Tune Translatoin PID.path` and
-  `Tune Rotational PID.path`. The misspelling in `kTuneTranslationPathName` is
-  the actual file name; update both together.
-- Driver controller A/B also bind the two path-tuning commands.
-- Steering SysId keybinds (A/B quasistatic, X/Y dynamic) and DataLogManager
-  startup are currently commented out in `robot.py`. Re-enable
-  `startDataloger()` and `configureSysidKeybinds()` before running SysId.
-- The auto routine is `New Auto` from `deploy/pathplanner/autos`. PathPlanner
-  robot geometry must stay in sync with `deploy/pathplanner/settings.json`
-  because `RobotConfig.fromGUISettings()` reads that file.
+## API gotchas
 
-## Known API gotchas
+### Entry point and packaging
 
-### Robot entry point
+- Never call `wpilib.run(Robot)` in `robot.py`.
+- In `pyproject.toml`, `[tool.robotpy]` uses `components`, not `robotpy_extras`.
+- Put vendor packages in `[tool.robotpy].requires` as a list of strings, not a key-value table.
+- `requirements.txt` is UTF-16 LE freeze output. Edit `pyproject.toml` instead.
 
-- Use `python -m robotpy sim`.
-- GUI is the default; pass `--nogui` to disable it.
-- Do **not** call `wpilib.run(Robot)` in `robot.py`.
+### REV Spark MAX
 
-### pyproject.toml
+- `rev.ResetMode` and `rev.PersistMode` are top-level classes, not nested under `rev.SparkBase`.
+- `wpilib.MotorControllerGroup` lives directly in `wpilib`.
+- `DriverStation.say()` does not exist. Use `print()`.
+- Motor presets are methods, so include parentheses: `rev.SparkBaseConfig.Presets.REV_Vortex()` and `REV_NEO_550()`.
+- Call `setIdleMode(...)`, not `idleMode(...)`.
+- Simulate Spark MAX relative encoders with `rev.SparkRelativeEncoderSim`.
 
-- `robotpy_extras` has been renamed to `components` under `[tool.robotpy]`.
-- Vendor packages belong in `[tool.robotpy].requires` as a **list of strings**,
-  not a `[tool.robotpy.requires]` key-value table.
+### CTRE CANcoder
 
-### REV / Spark MAX
-
-- `rev.ResetMode` and `rev.PersistMode` are top-level classes, not
-  `rev.SparkBase.ResetMode`.
-- `wpilib.MotorControllerGroup` is directly in `wpilib`, not
-  `wpilib.motorcontroller`.
-- `DriverStation.say()` does not exist; use `print()` for console output.
-- Presets are callable methods: use `rev.SparkBaseConfig.Presets.REV_Vortex()`
-  and `rev.SparkBaseConfig.Presets.REV_NEO_550()` (note the parentheses).
-- The idle-mode setter is `setIdleMode(...)`, not `idleMode(...)`.
-- For simulation, use `rev.SparkRelativeEncoderSim` for drive encoders.
-
-### CTRE Phoenix 6 / CANcoder
-
-- A CANcoder talks over CAN and cannot feed the Spark MAX data port, so the
-  steering loop must live on the roboRIO.
-- `get_absolute_position()` wraps each revolution; `get_position()` is
-  continuous and is the signal to differentiate for SysId.
-- Refresh multiple status signals with
-  `BaseStatusSignal.refresh_all(...)` instead of calling blocking reads.
-- Simulation writes use `cancoder.sim_state.set_raw_position(...)` and
-  `set_velocity(...)`; Phoenix publishes the value after a sim tick.
+- CANcoders talk over CAN and cannot plug into a Spark MAX data port. Steering control must run on the roboRIO.
+- `get_absolute_position()` wraps every turn. Use `get_position()` for continuous SysId data.
+- Batch status signal updates with `BaseStatusSignal.refresh_all(...)` instead of blocking per signal.
+- In sim, write `cancoder.sim_state.set_raw_position(...)` and `set_velocity(...)`, then advance a sim tick before reading back.
 
 ### NavX
 
-- `getAngle()` is clockwise-positive; `SwerveDrive.getRotation2d()` negates it
-  to provide the CCW-positive heading WPILib expects.
-- `zeroYaw()` preserves odometry translation.
-- The NavX sim device is named `"navX-Sensor"` and is indexed by
-  `getPort()` (`kMXP_SPI` is 0).
+- `getAngle()` is clockwise-positive. `SwerveDrive.getRotation2d()` negates it to match WPILib's CCW-positive convention.
+- `zeroYaw()` zeroes heading without wiping odometry translation.
+- The sim device is `"navX-Sensor"`, indexed by `gyro.getPort()`, which is `0` for `kMXP_SPI`.
 
-### Limelight / vision
+### Limelight MegaTag2
 
-- Read `botpose_orb` (the loaded `.fmap` frame). Do **not** use
-  `botpose_orb_wpiblue` with a custom field map.
-- MegaTag2 requires `robot_orientation_set` every frame. Yaw is CCW-positive,
-  and 0 degrees must point along the loaded `.fmap` +X axis.
-- Add each published frame to the pose estimator only once, keyed by
-  `source_time_us`.
-- MegaTag2 heading comes from the gyro, so `kVisionStdDevs` trusts translation
-  but assigns a huge heading deviation.
-- Frames are rejected while the robot spins faster than
-  `kMaxAngularVelocityDps`.
-- Limelight publishes `tv` as a double even though the docs say int.
-- Camera NetworkTables names and IPs in `VisionConstants.kLimelights` must match
-  the web UI, including each camera's robot-space pose (LL Forward/Right/Up/
-  Roll/Pitch/Yaw).
+- Read `botpose_orb` for the loaded `.fmap` coordinate frame. Do not use `botpose_orb_wpiblue` with a custom field map.
+- Send `robot_orientation_set` every frame. Yaw is CCW-positive with 0 degrees pointing along the `.fmap` +X axis.
+- Deduplicate frames by `source_time_us` so each measurement enters the pose estimator once.
+- MegaTag2 heading comes from our own gyro, so `kVisionStdDevs` trusts translation and assigns a huge heading standard deviation.
+- Reject vision frames when spin rate exceeds `kMaxAngularVelocityDps`.
+- Limelight publishes `tv` as a double despite docs calling it an int.
+- Camera NT names, IPs, and robot-space mount poses in each camera's web UI must match `VisionConstants.kLimelights`.
 
 ### PathPlanner
 
-- `PPHolonomicDriveController` has no public gain setters. Live tuning writes
-  directly to its private `_xController`, `_yController`, and
-  `_rotationController`; re-check this if the PathPlanner API changes.
-- `RobotConfig.fromGUISettings()` reads `deploy/pathplanner/settings.json`, so
-  the PathPlanner GUI remains the source of truth for robot geometry.
-- Tuning commands disable path flipping so tuning always starts at the path's
-  blue-origin pose.
-- `PathPlannerAuto` is constructed in `robotInit`; `teleopInit` cancels it so a
-  long auto cannot keep driving into teleop.
+- `PPHolonomicDriveController` has no public gain setters. Live path tuning touches private `_xController`, `_yController`, and `_rotationController`, so re-check those after library upgrades.
+- Path tuning commands disable alliance flipping so runs always start at the blue-origin pose.
+- `teleopInit` cancels `self.auto_command` so a running auto cannot bleed into teleop.
 
-### Physics / pyfrc
+### Simulation and unit tests
 
-- `physics.py` must live in the project root, not `sim/physics.py`.
-- Use units from `pyfrc.physics.units import units`; do not construct
-  standalone `pint.Quantity` objects.
-- Physics only advances when the robot is enabled. Tests that write simulated
-  sensor values directly must step while disabled so physics does not overwrite
-  them.
-
-### Unit tests
-
-- NavX sim: `getAngle()` only reflects a written sim value after a sim tick;
-  the test steps while disabled so `physics.py` (which runs only when enabled)
-  does not overwrite it.
-- robotpy test runs robot-fixture tests in isolated subprocesses and re-appends
-  your pytest args. Passing a file path (e.g. `-- tests/test_basic.py`) makes
-  each worker re-collect the whole file, creating two robots in one process
-  and raising `SparkMax instance already created`. Use
-  `python -m robotpy test` bare, or select with `-k` instead of file paths.
-- CANcoder sim positions are in rotations and include the module angular
-  offset. Step while disabled after writing them.
+- Use `from pyfrc.physics.units import units` instead of standalone `pint.Quantity` objects.
+- `physics.py` only integrates while enabled. Tests that inject raw sensor values must step while disabled so physics does not overwrite them.
+- NavX `getAngle()` and CANcoder status signals only reflect written sim values after a sim tick. CANcoder raw positions are in rotations and include the module's angular offset.
+- Do not pass file paths to `python -m robotpy test`, such as `-- tests/test_basic.py`. robotpy spawns isolated workers per robot test and forwards your args, causing workers to collect the whole file and crash with `SparkMax instance already created`. Run `python -m robotpy test` bare or filter with `-k`.
 
 ### Debug console
 
-- `debug_console.py` exposes arbitrary remote code execution through
-  `/Debug/Cmd` and `/Debug/Out` and is instantiated unconditionally in
-  `robotInit`. It is test-only and must not run on a competition robot.
-- NetworkTables suppresses a write whose value is unchanged, so re-send
-  slightly different text to run the same command twice.
-- Commands run on the main robot loop; blocking code stalls the robot.
+- `debug_console.py` executes arbitrary Python sent to `/Debug/Cmd` and writes output to `/Debug/Out`. `robotInit` starts it unconditionally. Remove or disable it before any competition match.
+- NetworkTables drops identical writes, so change the string slightly to run the same snippet twice.
+- Everything runs on the main robot loop. Blocking code stalls the robot.
 
-## Current known limitations
+## Known gaps
 
-- PathPlanner gains are initial guesses and still need real-robot tuning
-  (`kTranslationP/D`, `kRotationP` in `AutoConstants`).
-- `kMaxSpeedMetersPerSecond = 2.0` is a testing/feedforward value, not the
-  drivetrain's true top speed.
-- `requirements.txt` is generated by the RobotPy tooling and is UTF-16 LE
-  encoded; prefer editing `pyproject.toml`.
+- PathPlanner translation and rotation PID gains in `AutoConstants` are starting guesses and need real-robot tuning.
+- Arm PID, feedforward, and second-stage CAD mass/travel numbers in `ArmConstants` are placeholders waiting on hardware measurements.
+- `kMaxSpeedMetersPerSecond = 2.0` is a low testing cap, not the drivetrain's real top speed.

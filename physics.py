@@ -1,19 +1,9 @@
-"""pyfrc physics engine for the MK4i swerve drivetrain and first stage arm.
+"""pyfrc physics engine for the MK4i swerve chassis, two-link arm, and grabber.
 
-The simulation uses the chassis speeds commanded by the SwerveDrive subsystem
-(as computed from controller inputs or auto routines) to move the robot on the
-simulated field. It also updates the simulated Spark MAX encoders and NavX gyro
-so that the robot's odometry tracks the physics pose.
-
-The arm is modelled as two coupled rigid links: commanded motor voltage makes
-torque through each gearbox, the coupled inertia, gravity and damping resist
-it, and the resulting joint state is written back to the Spark MAX relative
-encoders on the first motor of each stage. The model starts at the startup
-home pose so simulated joint angles and velocities track continuously.
-
-The grabber has no model. Its encoder simply mirrors the commanded duty at
-ArmConstants.kGrabberFreeSpeedRpm so the dashboard can show it spinning
-before the mechanism is built.
+Drives the simulated robot from commanded chassis speeds and updates the Spark
+MAX encoders, CANcoders, and NavX yaw so odometry matches physics. Integrates
+the coupled two-link arm from commanded motor voltages and mirrors grabber duty
+into the grabber encoder velocity.
 """
 
 import math
@@ -50,29 +40,20 @@ class _ModuleSim:
         self.drive_distance = 0.0
 
     def update(self, state: SwerveModuleState, dt: float) -> None:
-        """Advance encoders to match the commanded module state.
-
-        :param state: Desired wheel speed and angle from kinematics.
-        :param dt: Simulation timestep in seconds.
-        """
-        # Apply the same optimization the real module uses so the simulated
-        # wheel angle never jumps by pi.
+        """Advance simulated drive and steering encoders for dt seconds."""
+        # Match SwerveModule.optimize() so simulated angle does not flip by pi.
         target = SwerveModuleState(state.speed, state.angle)
         target.optimize(Rotation2d(self.last_turn_angle))
 
         wheel_angle = target.angle.radians()
 
-        # Estimate angular velocity from angle change before storing the new
-        # angle so we compare against the previous timestep.
         if dt > 0.0:
             turn_velocity = _wrap_angle(wheel_angle - self.last_turn_angle) / dt
         else:
             turn_velocity = 0.0
         self.last_turn_angle = wheel_angle
 
-        # The CANcoder reading equals wheel angle plus the calibration offset
-        # (same convention used in SwerveModule.getState). Phoenix reports
-        # positions in rotations, so convert from radians.
+        # CANcoder reports (wheel_angle + angular_offset) in rotations.
         absolute_position = _wrap_angle(wheel_angle + self.angular_offset)
         self.turn_sim.set_raw_position(absolute_position / (2.0 * math.pi))
         self.turn_sim.set_velocity(turn_velocity / (2.0 * math.pi))
@@ -88,28 +69,15 @@ def _wrap_angle(angle: float) -> float:
     return (angle + math.pi) % (2.0 * math.pi) - math.pi
 
 
-# Number of physics sub-steps per robot loop. The elbow link is light compared
-# to the torque behind it, so the coupled model needs a finer step than the
-# 20 ms robot period to stay stable.
+# Sub-steps per 20 ms robot tick so the light elbow link stays numerically stable.
 _ARM_SUBSTEPS = 40
 
 
 class _ArmSim:
-    """Coupled two-link model of the arm.
+    """Coupled two-link uniform-rod arm dynamics (docs/arm/arm-control.md 2.4).
 
-    Both links are uniform rods, and the state is ``(theta1, theta2)`` with the
-    same convention as the subsystem: theta1 is measured from horizontal and
-    theta2 is the elbow angle relative to link 1. Each joint is driven by a
-    group of NEO Vortex motors behind its gearbox, so torque falls off with
-    speed from back-EMF.
-
-    The rigid-body dynamics are the ones written out in
-    ``docs/arm-control.md`` section 2.4:
-
-        M(q) * q_ddot = tau - C(q, q_dot) * q_dot - G(q) - friction
-
-    Evaluating ``M`` at the current pose is what makes the elbow's mass affect
-    the shoulder and vice versa.
+    Solves M(q) * q_ddot = tau - C(q, q_dot) * q_dot - G(q) - friction, with
+    theta1 CCW from horizontal and theta2 relative to link 1.
     """
 
     def __init__(
@@ -205,12 +173,7 @@ class _ArmSim:
         return torque1, torque2
 
     def update(self, first_voltage: float, second_voltage: float, dt: float) -> None:
-        """Advance the arm model one simulation step.
-
-        :param first_voltage: Voltage commanded to each first stage motor, V.
-        :param second_voltage: Voltage commanded to each second stage motor, V.
-        :param dt: Simulation timestep in seconds.
-        """
+        """Advance the arm dynamics by dt seconds using stage voltages (V)."""
         if dt <= 0.0:
             return
 
@@ -278,12 +241,7 @@ class _ArmSim:
 
 class PhysicsEngine:
     def __init__(self, physics_controller: PhysicsInterface, robot: "Robot") -> None:
-        """Create the physics engine and keep a reference to the robot.
-
-        Args:
-            physics_controller: Interface used to update the simulation field.
-            robot: The running robot instance.
-        """
+        """Bind simulation handles to the robot's motors and sensors."""
         self.physics_controller = physics_controller
         self.robot = robot
 
@@ -297,16 +255,12 @@ class PhysicsEngine:
             for i, module in enumerate(modules)
         )
 
-        # The NavX SimDevice is named "navX-Sensor" and indexed by the AHRS
-        # port (getPort()). For kMXP_SPI that index is 0.
+        # NavX SimDevice is indexed by AHRS port (0 for kMXP_SPI).
         self.gyro_sim = wpilib.simulation.SimDeviceSim(
             "navX-Sensor", robot.swerve.getGyro().getPort()
         )
         self.gyro_yaw = self.gyro_sim.getDouble("Yaw")
 
-        # Arm: read the voltage commanded to each stage and write the resulting
-        # joint state back to the Spark MAX relative encoders on the lead motor
-        # of each stage, starting from the same home pose seeded by Arm.
         self._first_stage_arm_motor = robot.arm.getFirstStageMotors()[0]
         self._second_stage_arm_motor = robot.arm.getSecondStageMotors()[0]
         self._first_stage_encoder_sim = rev.SparkRelativeEncoderSim(
@@ -317,23 +271,14 @@ class PhysicsEngine:
         )
         self._arm_sim = _ArmSim()
 
-        # Grabber: no mechanism model. Its encoder just mirrors the commanded
-        # duty so the dashboard shows whether it would be spinning.
         self._grabber_motor = robot.arm.getGrabberMotor()
         self._grabber_encoder_sim = rev.SparkRelativeEncoderSim(self._grabber_motor)
 
     def update_sim(self, now: float, tm_diff: float) -> None:
-        """Called every simulation loop to advance physics.
-
-        Args:
-            now: Current simulation time in seconds.
-            tm_diff: Time elapsed since the last call in seconds.
-        """
+        """Step chassis, arm, and grabber physics for tm_diff seconds."""
         enabled = wpilib.DriverStation.isEnabled()
 
-        # The grabber has no mechanism to integrate, so one sim step is enough:
-        # turn the commanded duty into a motor speed. Zero it while disabled
-        # because commands stop then and a stale readout would look like spin.
+        # Mirror grabber duty to encoder RPM; zero it while disabled.
         self._grabber_encoder_sim.setVelocity(
             self._grabber_motor.get() * ArmConstants.kGrabberFreeSpeedRpm
             if enabled
@@ -346,25 +291,17 @@ class PhysicsEngine:
         swerve = self.robot.swerve
         chassis_speeds = swerve.getDesiredChassisSpeeds()
 
-        # Move the physics robot and get its new pose.
         pose = self.physics_controller.drive(chassis_speeds, tm_diff)
 
-        # Update simulated encoders so odometry matches the physics pose.
         module_states = DriveConstants.kDriveKinematics.toSwerveModuleStates(
             chassis_speeds
         )
         for module_sim, state in zip(self.module_sims, module_states):
             module_sim.update(state, tm_diff)
 
-        # Update simulated gyro heading. NavX getAngle() is clockwise-positive
-        # degrees, while WPILib is counterclockwise-positive; the robot code
-        # negates getAngle(), so we set Yaw to the negative of the CCW pose
-        # rotation.
+        # NavX yaw is CW-positive while WPILib pose rotation is CCW-positive.
         self.gyro_yaw.set(-pose.rotation().degrees())
 
-        # Arm: advance the coupled two-link model with the voltages the
-        # subsystem last commanded, then publish the new continuous joint
-        # positions and velocities directly to the relative encoder sims.
         first_stage_voltage = (
             self._first_stage_arm_motor.get()
             * self._first_stage_arm_motor.getBusVoltage()

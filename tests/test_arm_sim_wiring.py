@@ -1,16 +1,4 @@
-"""Simulation-backed contract tests for the arm subsystem.
-
-Test arm model behavior lives in test_arm_model.py. This file checks the
-subsystem contract: relative encoder readings map directly to joint
-coordinates, goals are clamped and observable, and goTo has clear lifecycle
-behavior.
-
-The arm joints are read from the Spark MAX relative encoders on the first
-motor of each stage. Simulation writes joint radians and rad/s directly to
-SparkRelativeEncoderSim instances for those motors. The independent gearing
-constant below keeps expectations separate from the production conversion
-factors these tests verify.
-"""
+"""Simulation-backed contract tests for the arm subsystem and lead-encoder wiring."""
 
 import math
 from typing import TYPE_CHECKING
@@ -46,13 +34,7 @@ def _write_joint_sensors(
     first_velocity: float = 0.0,
     second_velocity: float = 0.0,
 ) -> None:
-    """Inject joint positions and velocities through the lead motor sims.
-
-    :param first_angle: theta1 in radians from horizontal, CCW positive.
-    :param second_angle: theta2 in radians relative to link 1.
-    :param first_velocity: theta1 rate in rad/s.
-    :param second_velocity: theta2 rate in rad/s.
-    """
+    """Write joint angles (rad) and rates (rad/s) to the lead encoder sims."""
     first = _first_stage_encoder_sim(robot)
     second = _second_stage_encoder_sim(robot)
     first.setPosition(first_angle)

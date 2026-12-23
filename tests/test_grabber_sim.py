@@ -1,11 +1,4 @@
-"""Simulation-backed contract tests for the grabber commands and readout.
-
-The grabber has no mechanism model: physics.py mirrors the commanded duty at
-ArmConstants.kGrabberFreeSpeedRpm into its encoder so the dashboard shows
-spin/not-spin before the grabber is built. These tests drive the real Arm
-commands under the simulated HAL and check direction, stopping behavior, and
-telemetry rather than a placeholder absolute RPM threshold.
-"""
+"""Simulation tests for grabber commands and dashboard RPM mirroring."""
 
 from typing import TYPE_CHECKING
 

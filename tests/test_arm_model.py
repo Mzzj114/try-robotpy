@@ -1,10 +1,4 @@
-"""Pure-Python contract checks on the two-link arm model in physics.py.
-
-These exercise the coupled rigid-body model directly: no HAL, no robot
-fixture. Expected holding voltages and inertia effects are derived from the
-independent physical constants and equations in docs/arm-control.md rather
-than from the model's private helpers.
-"""
+"""Pure-Python physics checks for `_ArmSim` against independent two-link equations."""
 
 import math
 

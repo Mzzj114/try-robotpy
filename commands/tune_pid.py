@@ -1,16 +1,7 @@
-"""Live PID tuning commands for the swerve drivetrain.
+"""Live SmartDashboard PID and feedforward tuning commands for the front-left module.
 
-Ported from last year's Java repo
-(``2026-FRC-robot/src/main/java/frc/robot/commands/tunePID``).
-
-Each PID command drives a step response on the front-left module and lets the
-operator edit the P/I/D gains from SmartDashboard while it runs. ``TuneTurnFF``
-instead drives a velocity triangle wave open-loop so the S/V/A feedforward can
-be tuned. Gains are pushed to the roboRIO controllers live, so the response can
-be watched without redeploying.
-
-Run them from SmartDashboard under ``Tune/``; they require the swerve
-subsystem, so the default teleop command is interrupted while tuning.
+Ported from 2026-FRC-robot/src/main/java/frc/robot/commands/tunePID.
+Run from SmartDashboard under `Tune/`; requires SwerveDrive.
 """
 
 import math
@@ -44,7 +35,7 @@ class TuneDrivePID(commands2.Command):
         super().__init__()
         self._swerve = swerve
 
-        # get the front right module
+        # Front-left module
         self._module = swerve.getModules()[0]
 
         self._pid = self._module.get_drive_pid_controller()
@@ -179,14 +170,7 @@ class TuneTurnPID(commands2.Command):
 
 
 class TuneTurnFF(commands2.Command):
-    """Tune the steering feedforward (S/V/A) live.
-
-    Unlike :class:`TuneTurnPID`, this bypasses the position PID and drives the
-    azimuth motor open-loop from the feedforward alone. The velocity setpoint
-    is a triangle wave, so the S, V, and A terms are all exercised: adjust the
-    gains until the measured velocity tracks the target with the smallest
-    error.
-    """
+    """Drive an open-loop velocity triangle wave on the front-left azimuth to tune S/V/A."""
 
     _KEY_S = "PID/Turn FF/Tune S"
     _KEY_V = "PID/Turn FF/Tune V"
@@ -248,8 +232,7 @@ class TuneTurnFF(commands2.Command):
         if amplitude == 0.0:
             amplitude = self._AMPLITUDE
 
-        # Triangle wave: -amplitude -> +amplitude -> -amplitude. The velocity
-        # ramps at a constant rate, which is what the A term responds to.
+        # Triangle wave ramps velocity at a constant rate to exercise kA.
         t = self._timer.get() % (2.0 * self._HALF_PERIOD)
         if t < self._HALF_PERIOD:
             target_velocity = -amplitude + 2.0 * amplitude * t / self._HALF_PERIOD
@@ -260,8 +243,7 @@ class TuneTurnFF(commands2.Command):
             ) / self._HALF_PERIOD
             acceleration = -2.0 * amplitude / self._HALF_PERIOD
 
-        # The one-argument calculate() ignores acceleration, so add the A term
-        # explicitly to exercise it during the ramp.
+        # Single-arg calculate() ignores acceleration, so add kA * accel explicitly.
         voltage = (
             self._feedforward.calculate(target_velocity)
             + self._kA * acceleration
