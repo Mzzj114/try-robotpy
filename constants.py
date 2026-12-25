@@ -58,6 +58,7 @@ class ArmConstants:
 
     # Home pose seeded into the lead Spark MAX relative encoder of each stage:
     # shoulder straight up (pi/2), elbow folded back along link 1 (pi).
+    # See docs\cad\preseason-robot-home-posisiton.png
     kFirstStageHomeAngle = math.pi / 2.0
     kSecondStageHomeAngle = math.pi
 
@@ -119,17 +120,16 @@ class ArmConstants:
     kSecondStageArmEfficiency = 0.85
     kSecondStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the elbow
 
-    # Mechanical travel limits in radians. First-stage hard stops sit at
-    # +20.7 deg and +151 deg; leave margin while keeping 30 deg extend reachable.
+    # Mechanical travel limits in radians.
     kFirstStageMinAngle = math.radians(25)
-    kFirstStageMaxAngle = math.radians(150)
+    kFirstStageMaxAngle = math.radians(145)
 
-    kSecondStageMinAngle = math.radians(-360)
-    kSecondStageMaxAngle = math.radians(360)
+    kSecondStageMinAngle = math.radians(-180)
+    kSecondStageMaxAngle = math.radians(540)
 
     # Preset (theta1, theta2) poses in radians.
-    kExtendPoseRadians = (math.radians(30.0), math.radians(0.0))
-    kStowPoseRadians = (math.radians(0.0), math.radians(0.0))
+    kExtendPoseRadians = (math.radians(45), math.radians(270))
+    kStowPoseRadians = (math.radians(90), math.radians(180))
 
     # Arrival window and safety timeout for Arm.goTo().
     kArrivalToleranceRadians = math.radians(3.0)
