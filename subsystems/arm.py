@@ -12,7 +12,8 @@ home (theta1 = 90 deg, theta2 = 180 deg) on startup.
 """
 
 import math
-from typing import Callable
+from pathlib import Path
+from typing import Callable, TYPE_CHECKING
 
 import commands2
 import rev
@@ -20,7 +21,12 @@ import wpilib
 from wpimath.controller import ArmFeedforward, ProfiledPIDControllerRadians
 from wpimath.trajectory import TrapezoidProfileRadians
 
-from constants import ArmConstants, ModuleConstants
+from constants import ArmConstants, ArmExperimentConstants, ModuleConstants
+from subsystems.arm_experiment import Frame, Move
+from subsystems.arm_profile import Qualification
+
+if TYPE_CHECKING:
+    from subsystems.arm_experiment_sim import SimSession
 
 
 def gravity_voltages(
@@ -66,8 +72,13 @@ class Arm(commands2.Subsystem):
     _KEY_FIRST_FF_PREFIX = "PID/Arm First Stage FF"
     _KEY_SECOND_FF_PREFIX = "PID/Arm Second Stage FF"
 
-    def __init__(self) -> None:
+    def __init__(self, *, capture: bool = False) -> None:
         super().__init__()
+        self._capture = capture and wpilib.RobotBase.isSimulation()
+        self._session: SimSession | None = None
+        self._held: Callable[[], bool] | None = None
+        self._move_down = False
+        self._waiting_for_fixture = self._capture
         self._first_stage_arm_motors: list[rev.SparkMax] = []
         self._second_stage_arm_motors: list[rev.SparkMax] = []
         self._grabbermotor: rev.SparkMax = rev.SparkMax(ArmConstants.kGrabberCanID, rev.SparkLowLevel.MotorType.kBrushless)
@@ -190,7 +201,11 @@ class Arm(commands2.Subsystem):
         self._second_stage_last_ff = 0.0
         self._second_stage_last_voltage = 0.0
 
-        # Publish initial goals (deg) and gains; updateDashboardTuning() polls edits at 10 Hz.
+        self._seedDashboard()
+        self._initMechanism(home_angles)
+
+    def _seedDashboard(self) -> None:
+        """Replace stale edits with the current goals and gains."""
         first_goal_deg = math.degrees(self._goal[0])
         second_goal_deg = math.degrees(self._goal[1])
         wpilib.SmartDashboard.putNumber(self._KEY_FIRST_GOAL, first_goal_deg)
@@ -237,6 +252,7 @@ class Arm(commands2.Subsystem):
             self._KEY_SECOND_FF_PREFIX, ("S", "V", "G"), second_ff_gains
         )
 
+    def _initMechanism(self, home_angles: tuple[float, float]) -> None:
         # Mechanism2d in meters. Green is measured pose, red is profile setpoint.
         # Child ligament angles are relative to their parent, matching theta2.
         first_stage_angle, second_stage_angle = home_angles
@@ -278,6 +294,66 @@ class Arm(commands2.Subsystem):
         wpilib.SmartDashboard.putData("Arm/Mechanism", self._mechanism)
 
 
+    def _selectExperiment(self, qualification: Qualification, path: Path) -> bool:
+        if (not self._capture or not wpilib.RobotBase.isSimulation()
+                or wpilib.DriverStation.isEnabled() or self._session is not None):
+            return False
+        from subsystems.arm_experiment_sim import SimSession
+
+        try:
+            self._session = SimSession(qualification, path)
+        except (OSError, RuntimeError, ValueError):
+            return False
+        self._waiting_for_fixture = False
+        return True
+
+    def _exitExperiment(self) -> bool:
+        if self._session is None or wpilib.DriverStation.isEnabled():
+            return False
+        ok = self._session.log.close()
+        self._session = None
+        first, second = self.getAngles()
+        self._first_stage_pid.reset(first)
+        self._second_stage_pid.reset(second)
+        self.setGoal(first, second)
+        self._seedDashboard()
+        return ok
+
+    def armExperiment(self) -> bool:
+        session = self._session
+        if (not session or not session.last or self._held or self._move_down
+                or session.peak_fault or not session.authority or not session.locked
+                or not session.log.healthy
+                or not wpilib.RobotBase.isSimulation() or not wpilib.DriverStation.isEnabled()):
+            return False
+        sample = session.last.sample
+        if wpilib.Timer.getFPGATimestamp() - sample.sensor_t > ArmExperimentConstants.kMaxAgeSeconds:
+            return False
+        return session.controller.arm(sample)
+
+    def _pressExperiment(self, move: Move, held: Callable[[], bool]) -> bool:
+        if not self._session or self._held is not None or not held():
+            return False
+        self._held = held
+        return self.requestMove(move)
+
+    def requestMove(self, move: Move) -> bool:
+        session = self._session
+        if (not session or self._move_down or not wpilib.RobotBase.isSimulation()
+                or not wpilib.DriverStation.isEnabled() or not session.authority
+                or not session.locked or not session.log.healthy or session.peak_fault):
+            return False
+        self._move_down = session.controller.press(move)
+        return self._move_down
+
+    def releaseMove(self) -> None:
+        self._move_down = False
+        if self._session:
+            self._session.controller.release()
+
+    def lastFrame(self) -> Frame | None:
+        return self._session.last if self._session else None
+
     def setGoal(
         self, first_stage_angle: float, second_stage_angle: float
     ) -> None:
@@ -286,6 +362,8 @@ class Arm(commands2.Subsystem):
         theta1 is CCW from horizontal forward. theta2 is relative to link 1
         (0 is straight, pi is folded back).
         """
+        if self._session:
+            return
         self._goal = (
             min(
                 max(first_stage_angle, ArmConstants.kFirstStageMinAngle),
@@ -326,6 +404,8 @@ class Arm(commands2.Subsystem):
 
     def updateDashboardTuning(self) -> None:
         """Apply changed SmartDashboard goals (deg) and PID/FF gains at 10 Hz."""
+        if self._session or self._waiting_for_fixture:
+            return
         first_goal_deg = wpilib.SmartDashboard.getNumber(
             self._KEY_FIRST_GOAL, self._last_first_goal_deg
         )
@@ -424,6 +504,17 @@ class Arm(commands2.Subsystem):
         Keeping voltage control here rather than in a default command ensures
         commands that require Arm cannot preempt the loop and leave stale voltage.
         """
+        if self._held is not None and not self._held():
+            self._held = None
+            self.releaseMove()
+        if self._session:
+            self._setVoltages(*self._session.tick(
+                wpilib.Timer.getFPGATimestamp(), self.getAngles(), self.getVelocities(),
+                wpilib.DriverStation.isEnabled() and wpilib.RobotBase.isSimulation()))
+            return
+        if self._waiting_for_fixture:
+            self._setVoltages(0., 0.)
+            return
         if not wpilib.DriverStation.isEnabled():
             # Reset profiles to measured angles while disabled to prevent windup
             # and sudden jumps on re-enable.

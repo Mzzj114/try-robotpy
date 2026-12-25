@@ -438,6 +438,7 @@ class PhysicsEngine:
             self._second_stage_arm_motor
         )
         self._arm_sim = _ArmSim()
+        self._fixture_session = None
 
         self._grabber_motor = robot.arm.getGrabberMotor()
         self._grabber_encoder_sim = rev.SparkRelativeEncoderSim(self._grabber_motor)
@@ -453,7 +454,25 @@ class PhysicsEngine:
             else 0.0
         )
 
+        session = self.robot.arm._session
+        if session is not self._fixture_session:
+            self._fixture_session = session
+            self._arm_sim.select_fixture(None)
+            self._arm_sim.take_peaks()
+            if session:
+                # cos(pi/2) leaves ~1e-17 rad/s at exact unpowered home.
+                if session.controller.active == "elbow" and abs(self._arm_sim.omega1) < 1e-14:
+                    self._arm_sim.omega1 = 0.
+                if session.controller.active == "shoulder" and abs(self._arm_sim.omega2) < 1e-14:
+                    self._arm_sim.omega2 = 0.
+                try:
+                    self._arm_sim.select_fixture(session.controller.active)
+                except ValueError:
+                    # An off-home fixture remains unlocked and cannot arm.
+                    pass
         if not enabled:
+            if session:
+                session.disable()
             return
 
         swerve = self.robot.swerve
@@ -478,9 +497,19 @@ class PhysicsEngine:
             self._second_stage_arm_motor.get()
             * self._second_stage_arm_motor.getBusVoltage()
         )
+        if session:
+            powered = (self._first_stage_arm_motor.getBusVoltage() > 0
+                       and self._second_stage_arm_motor.getBusVoltage() > 0
+                       and math.isfinite(first_stage_voltage) and math.isfinite(second_stage_voltage))
+            first_stage_voltage = max(-12., min(12., first_stage_voltage)) if powered else 0.
+            second_stage_voltage = max(-12., min(12., second_stage_voltage)) if powered else 0.
+            session.applied_input((first_stage_voltage, second_stage_voltage), powered)
         self._arm_sim.update(first_stage_voltage, second_stage_voltage, tm_diff)
 
         self._first_stage_encoder_sim.setPosition(self._arm_sim.theta1)
         self._first_stage_encoder_sim.setVelocity(self._arm_sim.omega1)
         self._second_stage_encoder_sim.setPosition(self._arm_sim.theta2)
         self._second_stage_encoder_sim.setVelocity(self._arm_sim.omega2)
+        if session:
+            session.observe(now, self._arm_sim._active == session.controller.active,
+                            self._arm_sim.take_peaks())

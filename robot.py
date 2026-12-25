@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """RobotPy Command-based robot with an MK4i NEO Vortex swerve drivetrain."""
 
+import os
+from pathlib import Path
+
 import commands2
 import wpilib
 from commands2.button import CommandXboxController, Trigger
@@ -18,6 +21,7 @@ from constants import AutoConstants, OIConstants
 from debug_agent import DebugAgent
 from subsystems.swerve_drive import SwerveDrive
 from subsystems.arm import Arm
+from subsystems.arm_profile import Qualification
 from commands.arm_auto import getArmAuto
 
 
@@ -27,7 +31,8 @@ class Robot(commands2.TimedCommandRobot):
 
         self.swerve = SwerveDrive()
 
-        self.arm = Arm()
+        self._capture = wpilib.RobotBase.isSimulation() and os.getenv("ARM_EXPERIMENT_SIM") == "1"
+        self.arm = Arm(capture=self._capture)
 
         # Run dashboard telemetry at 10/1 Hz instead of every 20 ms loop.
         # Odometry and control still run at the full loop rate.
@@ -35,6 +40,10 @@ class Robot(commands2.TimedCommandRobot):
         self.addPeriodic(self.swerve.publishSlowTelemetry, 1.0, 0.05)
         self.addPeriodic(self.arm.updateDashboardTuning, 0.1)
         self.addPeriodic(self.arm.publishTelemetry, 0.1)
+
+        if self._capture:
+            self.swerve.stop()
+            return
 
         self.driver_controller = CommandXboxController(
             OIConstants.kDriverControllerPort
@@ -78,6 +87,17 @@ class Robot(commands2.TimedCommandRobot):
 
         # Test-only NetworkTables Python REPL
         self.debug = DebugAgent(self)
+
+    def selectArmExperiment(self, qualification: Qualification, path: Path) -> bool:
+        """Local harness only. Recheck the signed plant trials before opening a log."""
+        if not self._capture or not wpilib.RobotBase.isSimulation() or wpilib.DriverStation.isEnabled():
+            return False
+        return self.arm._selectExperiment(qualification, path)
+
+    def exitArmExperiment(self) -> bool:
+        if not self._capture or not wpilib.RobotBase.isSimulation() or wpilib.DriverStation.isEnabled():
+            return False
+        return self.arm._exitExperiment()
 
     def configureKeybinds(self) -> None:
 
@@ -146,6 +166,10 @@ class Robot(commands2.TimedCommandRobot):
 
     def robotPeriodic(self) -> None:
         """Run the command scheduler and publish driver input every loop."""
+        if self._capture:
+            # TimedCommandRobot already runs the scheduler at a 5 ms offset.
+            self.swerve.stop()
+            return
         commands2.CommandScheduler.getInstance().run()
 
         # Raw controller axes; confirms the sticks are read and centered.
@@ -181,6 +205,8 @@ class Robot(commands2.TimedCommandRobot):
         pass
 
     def autonomousInit(self) -> None:
+        if self._capture:
+            return
         print(f"[autonomousInit] Running auto '{AutoConstants.kAutoName}'")
         self.auto_command.schedule()
 
@@ -188,6 +214,8 @@ class Robot(commands2.TimedCommandRobot):
         pass
 
     def teleopInit(self) -> None:
+        if self._capture:
+            return
         print("[teleopInit]")
         # Do not let a long auto keep driving into the teleop period.
         self.auto_command.cancel()
