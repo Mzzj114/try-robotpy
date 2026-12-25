@@ -18,7 +18,14 @@ from wpimath.geometry import Rotation2d
 from wpimath.kinematics import SwerveModuleState
 from wpimath.system.plant import DCMotor
 
-from constants import ArmConstants, DriveConstants, ModuleConstants
+from constants import (
+    ArmConstants,
+    ArmExperimentConstants,
+    DriveConstants,
+    Joint,
+    ModuleConstants,
+    Peaks,
+)
 
 if typing.TYPE_CHECKING:
     from robot import Robot
@@ -89,6 +96,10 @@ class _ArmSim:
         self.theta2 = theta2
         self.omega1 = 0.0
         self.omega2 = 0.0
+        self._active: Joint | None = None
+        self._speed1 = self._speed2 = 0.0
+        self._accel1 = self._accel2 = 0.0
+        self._outside = False
 
         # DCMotor.neoVortex(n) combines n identical motors in parallel.
         first_motor = DCMotor.neoVortex(len(ArmConstants.kFirstStageMotorIDs))
@@ -135,9 +146,49 @@ class _ArmSim:
         self._i1 = ArmConstants.kFirstStageArmInertiaKgMetersSquared
         self._i2 = ArmConstants.kSecondStageArmInertiaKgMetersSquared
 
-    def _mass_matrix(self) -> tuple[float, float, float]:
+    def select_fixture(self, active: Joint | None) -> None:
+        """Lock the passive joint at rest at home, or release both with None."""
+        if active == "elbow":
+            if self.theta1 != ArmConstants.kFirstStageHomeAngle or self.omega1 != 0:
+                raise ValueError("Shoulder must be stationary at home")
+        elif active == "shoulder":
+            if self.theta2 != ArmConstants.kSecondStageHomeAngle or self.omega2 != 0:
+                raise ValueError("Elbow must be stationary at home")
+        elif active is not None:
+            raise ValueError(f"Unknown moving joint: {active}")
+        self._active = active
+
+    def take_peaks(self) -> Peaks:
+        """Drain extrema accumulated across all updates since the last read."""
+        peaks = Peaks(
+            (self._speed1, self._speed2), (self._accel1, self._accel2), self._outside
+        )
+        self._speed1 = self._speed2 = 0.0
+        self._accel1 = self._accel2 = 0.0
+        self._outside = False
+        return peaks
+
+    def truth(self, active: Joint) -> tuple[float, float, float]:
+        """Return evaluation-only fixture (kV, kA, effective kG) in SI units."""
+        m11, _, m22 = self._mass_matrix(math.pi)
+        if active == "elbow":
+            scale = self._second_torque_per_volt
+            damping = self._second_emf_damping + ArmConstants.kSecondStageArmDamping
+            inertia = m22
+            moment = self._m2 * self._c2
+        elif active == "shoulder":
+            scale = self._first_torque_per_volt
+            damping = self._first_emf_damping + ArmConstants.kFirstStageArmDamping
+            inertia = m11
+            # The folded elbow's gravity moment opposes the shoulder's.
+            moment = self._m1 * self._c1 + self._m2 * (self._l1 - self._c2)
+        else:
+            raise ValueError(f"Unknown moving joint: {active}")
+        return damping / scale, inertia / scale, 9.81 * moment / scale
+
+    def _mass_matrix(self, theta2: float | None = None) -> tuple[float, float, float]:
         """Return ``(M11, M12, M22)``; the matrix is symmetric."""
-        cos_theta2 = math.cos(self.theta2)
+        cos_theta2 = math.cos(self.theta2 if theta2 is None else theta2)
         m11 = (
             self._i1
             + self._i2
@@ -206,19 +257,40 @@ class _ArmSim:
         generalized_force1 = joint_torque1 - coriolis1 - gravity1
         generalized_force2 = joint_torque2 - coriolis2 - gravity2
 
-        # q_ddot = M^-1 * (tau - C * q_dot - G)
-        determinant = m11 * m22 - m12 * m12
-        acceleration1 = (
-            m22 * generalized_force1 - m12 * generalized_force2
-        ) / determinant
-        acceleration2 = (
-            -m12 * generalized_force1 + m11 * generalized_force2
-        ) / determinant
+        # The fixture supplies the passive reaction torque, leaving one row.
+        if self._active == "elbow":
+            acceleration1, acceleration2 = 0.0, generalized_force2 / m22
+        elif self._active == "shoulder":
+            acceleration1, acceleration2 = generalized_force1 / m11, 0.0
+        else:
+            determinant = m11 * m22 - m12 * m12
+            acceleration1 = (
+                m22 * generalized_force1 - m12 * generalized_force2
+            ) / determinant
+            acceleration2 = (
+                -m12 * generalized_force1 + m11 * generalized_force2
+            ) / determinant
 
         self.omega1 += acceleration1 * dt
         self.omega2 += acceleration2 * dt
         self.theta1 += self.omega1 * dt
         self.theta2 += self.omega2 * dt
+
+        # Capture overshoot before a mechanical stop erases position and speed.
+        self._speed1 = max(self._speed1, abs(self.omega1))
+        self._speed2 = max(self._speed2, abs(self.omega2))
+        self._accel1 = max(self._accel1, abs(acceleration1))
+        self._accel2 = max(self._accel2, abs(acceleration2))
+        self._outside |= not (
+            ArmConstants.kFirstStageMinAngle <= self.theta1 <= ArmConstants.kFirstStageMaxAngle
+            and ArmConstants.kSecondStageMinAngle <= self.theta2 <= ArmConstants.kSecondStageMaxAngle
+        )
+        if self._active is not None:
+            low = ArmExperimentConstants.kMinRadians
+            high = ArmExperimentConstants.kMaxRadians
+            self._outside |= not (
+                low[0] <= self.theta1 <= high[0] and low[1] <= self.theta2 <= high[1]
+            )
 
         # Hard stops at the ends of each joint's travel.
         if self.theta1 <= ArmConstants.kFirstStageMinAngle:

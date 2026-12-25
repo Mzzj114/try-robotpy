@@ -1,6 +1,7 @@
 """Hardware, vision, SysId, auto, and OI constants (SI units internally)."""
 
 import math
+from typing import Literal, NamedTuple
 
 from pathplannerlib.path import PathConstraints
 from wpimath.geometry import Pose2d, Rotation2d, Translation2d
@@ -136,6 +137,31 @@ class ArmConstants:
     kMoveTimeoutSeconds = 40.0  # long cap for slow-speed testing
 
     kGrabberTimeoutSeconds = 1.0
+
+
+Joint = Literal["elbow", "shoulder"]  # Moving joint
+Pair = tuple[float, float]  # Shoulder, relative elbow
+
+
+class Peaks(NamedTuple):
+    """Absolute substep maxima (rad/s, rad/s²) and any position excursion."""
+
+    speed: Pair
+    accel: Pair
+    outside: bool
+
+
+class ArmExperimentConstants:
+    """Simulation-only limits and targets for the home fixtures."""
+
+    kMaxSpeedRadPerSec = math.radians(20)
+    kMaxAccelRadPerSecSquared = math.radians(36)
+    kPassiveDriftRadians = math.radians(2)
+    kSpeedsRadPerSec = (math.radians(5), math.radians(10), math.radians(15))
+    kMinRadians: Pair = (math.radians(60), math.radians(135))
+    kMaxRadians: Pair = (math.radians(120), math.radians(225))
+    kLowerTargetsRadians: Pair = (math.radians(70), math.radians(150))
+    kUpperTargetsRadians: Pair = (math.radians(110), math.radians(210))
 
 
 class ModuleConstants:
