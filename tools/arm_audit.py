@@ -117,6 +117,7 @@ def audit(path: Path, joint: str, manifest: dict) -> dict:
     data = path.read_bytes()
     require(manifest["closed"] and sha256(data).hexdigest() == manifest["sha256"], "closure/digest")
     inv = inspect_log(path)
+    require(bool(inv.runs), "qualified fixture has no outbound run")
     require(not inv.issues and inv.recording.sha256 == manifest["sha256"], "inventory issues")
     rows = samples(data, joint)
     groups = {}
@@ -124,6 +125,9 @@ def audit(path: Path, joint: str, manifest: dict) -> dict:
         if leg := row["leg-id"]:
             groups.setdefault(leg, {})[t] = row
     legs = manifest["legs"]
+    require(bool(legs) and legs[0]["direction"] == "forward"
+            and manifest["attempted"] == [5, 10, 15][:(len(inv.runs)+1)//2],
+            "missing or inconsistent outbound attempts")
     require(list(groups) == [r["leg_id"] for r in legs] == list(range(1, len(legs)+1)),
             "unexpected leg IDs")
     previous = 0

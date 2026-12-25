@@ -14,7 +14,8 @@ $env:PYTHON_CPU_COUNT = '4'
 $analysis = 'D:\Program\Hardware\try-sysid\.venv\Scripts\python.exe'
 & $analysis -m pytest -q tools/test_arm_report.py
 foreach ($kp in '1','0.8') {
-    $folder = Join-Path $PWD "logs\arm-$([guid]::NewGuid())"
+    $env:ARM_CAPTURE_SESSION = [guid]::NewGuid().ToString()
+    $folder = Join-Path $PWD "logs\arm-$env:ARM_CAPTURE_SESSION"
     $env:ARM_CAPTURE_DIR = $folder
     $env:ARM_CAPTURE_KP = $kp
     $env:ARM_EXPERIMENT_SIM = '1'
@@ -22,7 +23,7 @@ foreach ($kp in '1','0.8') {
         python -m robotpy test -j 1 -- -k test_capture_fixture
         if ($LASTEXITCODE) { throw "Capture failed: $folder" }
     } finally {
-        Remove-Item Env:ARM_CAPTURE_DIR, Env:ARM_EXPERIMENT_SIM, Env:ARM_CAPTURE_KP
+        Remove-Item Env:ARM_CAPTURE_DIR, Env:ARM_EXPERIMENT_SIM, Env:ARM_CAPTURE_KP, Env:ARM_CAPTURE_SESSION
     }
     & $analysis tools/arm_report.py $folder
     if ($LASTEXITCODE) { throw "Check evidence: $folder" }
@@ -30,12 +31,16 @@ foreach ($kp in '1','0.8') {
 python -m robotpy test
 ```
 
-`-j 1` serializes the isolated workers, elbow before shoulder. Each press
+`-j 1` serializes the isolated workers, elbow before shoulder. Leave the
+folder absent: the elbow worker creates it exclusively and writes `session.json`.
+Each worker reserves its fixture with a `.claim` file. Both manifests must
+match the session UUID and feedback gain before either fit can run. A passed
+preflight requires outbound evidence; missing data fails verification. Each press
 uses local controls, one 20 ms step at a time. No deployment or live
 NetworkTables connection is needed. Local ignored evidence:
 
-- Nominal: `logs/arm-a046c06f-eb48-4ff2-aa7c-f48a642f787d/`
-- Separate feedback trial: `logs/arm-1fd441fa-bb19-436f-b0e5-0eff213ddc55/`
+- Nominal: `logs/arm-6c41b8e3-a552-4f3b-8605-f36d77a6ddce/`
+- Separate feedback trial: `logs/arm-6a26ef10-e17c-4a8d-8c8c-66d7262f3cdd/`
 
 Each contains `elbow.wpilog`, `shoulder.wpilog`, matching `.manifest.json`
 and `.toml` files, and `report.json`. The manifests contain qualification

@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from wpilib.simulation import DriverStationSim, stepTiming
@@ -100,16 +101,30 @@ def exercise(arm: Any, manifest: dict) -> None:
                 return
 
 
+def claim(folder: Path, active: Joint, session_id: str, kp: float) -> None:
+    """Elbow creates the directory; the second worker must share its owner."""
+    owner = dict(session_id=str(UUID(session_id)), kp=kp)
+    marker = folder / "session.json"
+    if active == "elbow":
+        folder.mkdir(parents=True, exist_ok=False)
+        with marker.open("x", encoding="utf8") as file:
+            json.dump(owner, file)
+    elif json.loads(marker.read_text(encoding="utf8")) != owner:
+        raise ValueError("capture session or feedback mismatch")
+    if list(folder.glob(f"{active}.*")) or (folder / "report.json").exists():
+        raise FileExistsError("use a fresh session")
+    (folder / f"{active}.claim").touch(exist_ok=False)
+
+
 def capture(control: Any, robot: Any, active: Joint, path: Path) -> dict:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    assert not list(path.parent.glob(f"{active}.*")), "use a fresh session"
-    assert not (path.parent / "report.json").exists()
     kp = float(os.getenv("ARM_CAPTURE_KP", "1"))
     assert kp in (1., .8)
+    session_id = str(UUID(os.environ["ARM_CAPTURE_SESSION"]))
+    claim(path.parent, active, session_id, kp)
     qualification = screen(active, kp)
     kv, ka, kg = _ArmSim().truth(active)
     manifest = dict(active=active, screen=asdict(qualification), reason="", closed=False,
-                    process=os.getpid(),
+                    process=os.getpid(), session_id=session_id,
                     constants={k: v for k, v in vars(C).items() if k.startswith("k")},
                     truth=dict(kV=kv, kA=ka, kG=kg, kS=0.), attempted=[], legs=[])
     if qualification.accel is None:
@@ -135,6 +150,23 @@ def capture(control: Any, robot: Any, active: Joint, path: Path) -> dict:
     with path.with_suffix(".manifest.json").open("x", encoding="utf8") as file:
         json.dump(manifest, file, indent=2, allow_nan=False)
     return manifest
+
+
+def test_capture_ownership(tmp_path: Path) -> None:
+    session = str(uuid4())
+    folder = tmp_path / "session"
+    with pytest.raises(FileExistsError):
+        claim(tmp_path, "elbow", session, 1.)
+    claim(folder, "elbow", session, 1.)
+    with pytest.raises(FileExistsError):
+        claim(folder, "elbow", session, 1.)
+    with pytest.raises(ValueError):
+        claim(folder, "shoulder", str(uuid4()), 1.)
+    with pytest.raises(ValueError):
+        claim(folder, "shoulder", session, .8)
+    claim(folder, "shoulder", session, 1.)
+    with pytest.raises(FileExistsError):
+        claim(folder, "shoulder", session, 1.)
 
 
 @pytest.mark.skipif(not os.getenv("ARM_CAPTURE_DIR"), reason="explicit simulation capture only")

@@ -4,6 +4,7 @@ import json
 import math
 from importlib.util import find_spec
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -133,6 +134,57 @@ def test_missing_evidence(tmp_path: Path) -> None:
     assert report["hardware_ready"] is False
     assert report["errors"]
     assert "runs = []" in (tmp_path / "elbow.toml").read_text()
+
+
+@pytest.mark.parametrize("change", ["session_id", "kp", "missing_id"])
+def test_mixed_session(tmp_path: Path, change: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    owner = dict(session_id=str(uuid4()), kp=1.)
+    (tmp_path / "session.json").write_text(json.dumps(owner))
+    for joint in ("elbow", "shoulder"):
+        manifest = dict(active=joint, session_id=owner["session_id"],
+                        screen=dict(active=joint, kp=1., accel=None),
+                        legs=[], attempted=[], reason="blocked", truth={})
+        if joint == "shoulder":
+            if change == "kp":
+                manifest["screen"]["kp"] = .8
+            elif change == "missing_id":
+                del manifest["session_id"]
+            else:
+                manifest["session_id"] = str(uuid4())
+        (tmp_path / f"{joint}.manifest.json").write_text(json.dumps(manifest))
+    # Neither recording should even be opened before both identities agree.
+    monkeypatch.setattr("tools.arm_report.audit", lambda *_: pytest.fail("mixed session audited"))
+    report = evaluate(tmp_path)
+    assert report["errors"] and not report["hardware_ready"]
+    for joint in ("elbow", "shoulder"):
+        assert "runs = []" in (tmp_path / f"{joint}.toml").read_text()
+        assert report["joints"][joint]["train"] == []
+
+
+def test_idle_only(tmp_path: Path) -> None:
+    from hashlib import sha256
+
+    path = tmp_path / "elbow.wpilog"
+    writer = DataLogWriter(str(path))
+    state = writer.start("sysid-test-state-elbow", "string", "", 1)
+    writer.appendString(state, "none", 25000)
+    writer.flush()
+    writer.stop()
+    manifest = dict(active="elbow", closed=True, sha256=sha256(path.read_bytes()).hexdigest(),
+                    screen=dict(active="elbow", accel=.04), legs=[], attempted=[], reason="")
+    with pytest.raises(ValueError, match="outbound"):
+        audit(path, "elbow", manifest)
+    owner = dict(session_id=str(uuid4()), kp=1.)
+    (tmp_path / "session.json").write_text(json.dumps(owner))
+    manifest.update(session_id=owner["session_id"], truth={})
+    manifest["screen"]["kp"] = 1.
+    (tmp_path / "elbow.manifest.json").write_text(json.dumps(manifest))
+    blocked = dict(active="shoulder", session_id=owner["session_id"], reason="blocked",
+                   screen=dict(active="shoulder", kp=1., accel=None), legs=[], attempted=[], truth={})
+    (tmp_path / "shoulder.manifest.json").write_text(json.dumps(blocked))
+    report = evaluate(tmp_path)
+    assert report["errors"] == ["elbow: qualified fixture has no outbound run"]
+    assert report["joints"]["shoulder"]["stop"] == "blocked"
 
 
 def test_partial_log(tmp_path: Path) -> None:

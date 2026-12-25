@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import fmean
 import sys
 from typing import Sequence
+from uuid import UUID
 
 from try_sysid.analysis import analyze
 from try_sysid.config import resolve
@@ -121,12 +122,41 @@ def fit_runs(folder: Path, joint: str, records: list[dict], truth: dict) -> dict
     return output
 
 
+def session_manifests(folder: Path) -> dict:
+    owner = json.loads((folder / "session.json").read_text(encoding="utf8"))
+    session_id, kp = owner["session_id"], owner["kp"]
+    if (not isinstance(session_id, str) or str(UUID(session_id)) != session_id
+            or type(kp) not in (int, float) or kp not in (1., .8)):
+        raise ValueError("invalid session owner")
+    manifests = {}
+    for joint in ("elbow", "shoulder"):
+        manifest = json.loads((folder / f"{joint}.manifest.json").read_text(encoding="utf8"))
+        if (manifest["session_id"] != session_id or manifest["active"] != joint
+                or manifest["screen"]["active"] != joint
+                or type(manifest["screen"]["kp"]) not in (int, float)
+                or manifest["screen"]["kp"] != kp):
+            raise ValueError(f"{joint} session or feedback mismatch")
+        manifests[joint] = manifest
+    return manifests
+
+
 def evaluate(folder: Path) -> dict:
     report = dict(hardware_ready=False, errors=[], joints={})
+    try:
+        manifests = session_manifests(folder)
+        report.update(session_id=manifests["elbow"]["session_id"], kp=manifests["elbow"]["screen"]["kp"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        manifests = {}
+        report["errors"].append(f"session: {exc}")
     for joint in ("elbow", "shoulder"):
         (folder / f"{joint}.replay.toml").unlink(missing_ok=True)
+        if not manifests:
+            config(folder, joint, [])
+            report["joints"][joint] = dict(status="inconclusive", recommendations=[], train=[],
+                                           holdout=[], replay={}, reason=report["errors"][0])
+            continue
         try:
-            manifest = json.loads((folder / f"{joint}.manifest.json").read_text(encoding="utf8"))
+            manifest = manifests[joint]
             evidence = audit(folder / f"{joint}.wpilog", joint, manifest)
             result = fit_runs(folder, joint, evidence["runs"], manifest["truth"])
             result.update(evidence, screen=manifest["screen"], stop=manifest["reason"])
