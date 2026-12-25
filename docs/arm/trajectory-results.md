@@ -9,7 +9,7 @@ recommended. These are simulations of the arm without a grabber.
 From the isolated robot checkout, with `try-sysid` at `e1ced4e`:
 
 ```powershell
-$env:PYTHON_CPU_COUNT = '4'
+$env:CPU = $env:PYTHON_CPU_COUNT = '4'
 . D:\Program\Hardware\try-robotpy\.venv\Scripts\Activate.ps1
 $analysis = 'D:\Program\Hardware\try-sysid\.venv\Scripts\python.exe'
 & $analysis -m pytest -q tools/test_arm_report.py
@@ -39,8 +39,8 @@ preflight requires outbound evidence; missing data fails verification. Each pres
 uses local controls, one 20 ms step at a time. No deployment or live
 NetworkTables connection is needed. Local ignored evidence:
 
-- Nominal: `logs/arm-6c41b8e3-a552-4f3b-8605-f36d77a6ddce/`
-- Separate feedback trial: `logs/arm-6a26ef10-e17c-4a8d-8c8c-66d7262f3cdd/`
+- Nominal: `logs/arm-76475ed9-3eff-47e6-b9d2-9e30e59c3b73/`
+- Separate feedback trial: `logs/arm-5d662882-b8ed-4f0f-a52c-8c8e9ed892b0/`
 
 Each contains `elbow.wpilog`, `shoulder.wpilog`, matching `.manifest.json`
 and `.toml` files, and `report.json`. The manifests contain qualification
@@ -49,6 +49,17 @@ return links. The analyzer inventory matched both sets. All four TOMLs
 are deliberately non-runnable (`runs = []`); `resolve` rejects each.
 
 ## Motion and stopping
+
+Arming, re-arming and every outbound or return press require both measured
+speeds ≤0.05°/s in magnitude. Each leg starts from a zero-speed reference.
+At the former 0.25°/s limit the locked elbow's 2.27 ms time constant implies
+about 110°/s² of initial deceleration, before the next peak check. At home
+the worst measured peak was 110.52°/s². `test_start_velocity_first_output`
+checks both signs of residual motion against both 5°/s travel directions
+with the qualified caps and nominal feedback. Holding the first output for
+20 ms at the new boundary gave substep peaks up to 22.32°/s² elbow and
+4.03°/s² shoulder (rounded). Repeating both captures with this gate left
+the recorded extrema and progression unchanged.
 
 Both feedback settings independently screened 16 elbow and 8 shoulder
 trials, including release in both directions. The first caps to pass were
@@ -91,7 +102,9 @@ stall requires <0.25°/s for 0.5 s while requesting >2°/s.
 
 The final disabled rows show suppressed output. `test_measured_release`
 checks rise, cruise and fall for both signs on each plant through stopped
-hold. `test_peak_and_limited_input` detects a substep spike hidden by a
+hold. In those 12 trials the reference never reversed. Measured settling
+corrections briefly reversed by up to 0.012°/s elbow and 0.039°/s shoulder,
+below the opposing-motion trip. `test_peak_and_limited_input` detects a substep spike hidden by a
 control interval and suppresses output after injected clipping.
 `test_no_restart` and `test_rejected_button_blocks_rearm` exercise held
 buttons across disable. The simulator freezes when disabled; unpowered

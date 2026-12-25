@@ -163,6 +163,8 @@ class ArmExperimentConstants:
     kPassiveDriftRadians = math.radians(2)
     kMaxAgeSeconds = .04
     kToleranceRadians = math.radians(.5)
+    # Zero-speed reference: even .25 deg/s gives ~110 deg/s² on the locked elbow.
+    kStartRadPerSec = math.radians(.05)
     kRestRadPerSec = math.radians(.25)
     kSettleSeconds = .25
     kHoldSeconds = .5

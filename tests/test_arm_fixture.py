@@ -36,6 +36,7 @@ def test_unlocked(released: bool) -> None:
     assert sim.omega1 != 0 and sim.omega2 != 0
 
 
+# Independent mass, length and time-constant expectations use CAD revision 4fae4f3.
 @pytest.mark.parametrize("active, expected_s", [("elbow", 0.002268), ("shoulder", 0.017947)])
 def test_locked_row_and_truth(active: Joint, expected_s: float) -> None:
     sim = _ArmSim()
@@ -81,7 +82,7 @@ def test_peak_window_spans_updates() -> None:
     # Gravity starts slowing the elbow just before the first tick ends.
     assert peaks.speed[0] == 0
     assert peaks.speed[1] > speed > abs(sim.omega2)
-    inertia = 2.0 * 0.4**2 / 3.0  # Uniform rod about its end.
+    inertia = 2.0 * 0.4**2 / 3.0  # Uniform rod about its end (geometry at 4fae4f3).
     assert peaks.accel[1] == pytest.approx(0.01 * sim._second_torque_per_volt / inertia)
     assert not peaks.outside
     assert sim.take_peaks().speed == (0.0, 0.0)

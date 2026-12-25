@@ -131,7 +131,7 @@ def test_late_outbound_peak(phase: str) -> None:
 
 
 @pytest.mark.parametrize("phase", ["endpoint_hold", "stopped_hold"])
-@pytest.mark.parametrize("offset,rate", [(.51, 0.), (0., -.26)])
+@pytest.mark.parametrize("offset,rate", [(.51, 0.), (0., -.26), (0., -.051), (0., .051)])
 def test_return_rechecks_hold(phase: str, offset: float, rate: float) -> None:
     rig = Rig()
     frame = rig.run("forward")
@@ -201,6 +201,45 @@ def test_logging_fault_brakes_then_holds_until_authority_loss() -> None:
     assert frame.phase == "fault" and frame.ref.v == 0 and frame.volts[1] != 0
     frame = rig.exp.tick(replace(frame.sample, t=2.02, sensor_t=2.02, authority=False))
     assert frame.phase == "suppressed" and frame.reason == "logging" and frame.volts == ZERO
+
+
+@pytest.mark.parametrize("joint", ["elbow", "shoulder"])
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_start_velocity_gate(joint: Joint, sign: int) -> None:
+    rig = Rig(joint)
+    rate = sign * r(.051)
+    rig.step(rig.q, rate)
+    assert not rig.exp.press("forward")
+    rig.exp.tick(replace(START, t=.04, sensor_t=.04, enabled=False))
+    moving = replace(START, t=.06, sensor_t=.06,
+                     v=(0., rate) if rig.i else (rate, 0.))
+    assert not rig.exp.arm(moving)
+    assert rig.exp.arm(replace(START, t=.08, sensor_t=.08))
+
+
+@pytest.mark.parametrize("joint", ["elbow", "shoulder"])
+def test_start_velocity_first_output(joint: Joint) -> None:
+    qualification = screen(joint)
+    i = int(joint == "elbow")
+    for sign in (-1, 1):
+        rate = sign * r(.05)
+        old_limit = sign * r(.25)
+        moving = replace(START, v=(0., old_limit) if i else (old_limit, 0.))
+        assert not Experiment(qualification).arm(moving)
+        for move in ("forward", "reverse"):
+            sim = _ArmSim()
+            sim.select_fixture(joint)
+            sim.omega1, sim.omega2 = (0., rate) if i else (rate, 0.)
+            sample = replace(START, v=(sim.omega1, sim.omega2))
+            exp = Experiment(qualification)
+            assert exp.arm(sample) and exp.press(move)
+            # Apply the first command with the full residual speed still present.
+            frame = exp.tick(replace(sample, t=.02, sensor_t=.02))
+            assert frame.phase == "outbound" and frame.volts[1 - i] == 0
+            sim.update(*frame.volts, .02)
+            peaks = sim.take_peaks()
+            assert max(peaks.accel) <= r(36)
+            assert max(peaks.speed) <= r(20)
 
 
 @pytest.mark.parametrize("joint", ["elbow", "shoulder"])

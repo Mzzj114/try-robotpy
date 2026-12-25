@@ -59,9 +59,12 @@ def _unusable(s: Sample, prev: Sample | None) -> str:
     return ""
 
 
+def _start_speed_ok(s: Sample) -> bool:
+    return max(map(abs, s.v)) <= C.kStartRadPerSec
+
+
 def _home(s: Sample) -> bool:
-    return all(abs(q - h) <= C.kToleranceRadians and abs(v) <= C.kRestRadPerSec
-               for q, h, v in zip(s.q, HOME, s.v))
+    return all(abs(q - h) <= C.kToleranceRadians for q, h in zip(s.q, HOME))
 
 
 class Experiment:
@@ -96,7 +99,7 @@ class Experiment:
         if self.phase != "disarmed" and not self._reset:
             return False
         if (self._accel not in C.kAccelCapsRadPerSecSquared or not math.isfinite(self._kp)
-                or _unusable(sample, self._last) or not _home(sample)
+                or _unusable(sample, self._last) or not _home(sample) or not _start_speed_ok(sample)
                 or self._violation(sample, None)):
             return False
         self._last = sample
@@ -114,6 +117,8 @@ class Experiment:
         if self._held or self.fault or self._last is None or self._accel is None:
             return False
         s = self._last
+        if not _start_speed_ok(s):
+            return False
         if move == "home":
             if self.phase not in ("endpoint_hold", "stopped_hold") or not self._at_rest(s):
                 return False
