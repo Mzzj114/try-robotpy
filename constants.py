@@ -124,9 +124,8 @@ class ArmConstants:
     kFirstStageMinAngle = math.radians(25)
     kFirstStageMaxAngle = math.radians(150)
 
-    # TODO: measure real second-stage travel from CAD.
-    kSecondStageMinAngle = math.radians(-440)
-    kSecondStageMaxAngle = math.radians(260)
+    kSecondStageMinAngle = math.radians(-360)
+    kSecondStageMaxAngle = math.radians(360)
 
     # Preset (theta1, theta2) poses in radians.
     kExtendPoseRadians = (math.radians(30.0), math.radians(0.0))
