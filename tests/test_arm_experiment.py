@@ -110,6 +110,45 @@ def test_real_caps(joint: Joint, cap: float, blocked: int) -> None:
     assert not rig.exp.press("reverse")
 
 
+@pytest.mark.parametrize("phase", ["settling", "holding"])
+def test_late_outbound_peak(phase: str) -> None:
+    rig = Rig()
+    assert rig.exp.press("forward")
+    leg = Leg(rig.q, r(210), r(5), rig.cap)
+    injected = False
+    for n in range(1, ceil(leg.duration / .02) + 42):
+        ref = leg.at(.02 * n)
+        spike = not injected and rig.exp.phase == phase
+        frame = rig.step(ref.q, ref.v, r(5.51) if spike else 0.)
+        if spike:
+            assert frame.phase == phase and frame.label == "none"
+            injected = True
+    assert injected and frame.phase == "endpoint_hold"
+    assert not frame.valid and frame.reason == "untested"
+    rig.exp.release()
+    assert not rig.run("home").valid
+    assert not rig.exp.press("reverse")
+
+
+@pytest.mark.parametrize("phase", ["endpoint_hold", "stopped_hold"])
+@pytest.mark.parametrize("offset,rate", [(.51, 0.), (0., -.26)])
+def test_return_rechecks_hold(phase: str, offset: float, rate: float) -> None:
+    rig = Rig()
+    frame = rig.run("forward")
+    if phase == "stopped_hold":
+        assert rig.exp.press("home")
+        rig.exp.release()
+        for _ in range(20):
+            frame = rig.step(rig.q, 0.)
+    assert frame.phase == phase
+    target = frame.ref.q
+    disturbed = rig.step(target + r(offset), r(rate))
+    assert disturbed.phase == phase and not rig.exp.fault
+    assert not rig.exp.press("home")
+    rig.step(target, 0.)
+    assert rig.exp.press("home")
+
+
 def test_interrupted_return() -> None:
     rig = Rig()
     sweep = rig.run("forward")

@@ -113,7 +113,7 @@ class Experiment:
             return False
         s = self._last
         if move == "home":
-            if self.phase not in ("endpoint_hold", "stopped_hold"):
+            if self.phase not in ("endpoint_hold", "stopped_hold") or not self._at_rest(s):
                 return False
             target = HOME[self.i]
             self._outbound_id = self._outbound_id or self._leg_id
@@ -209,13 +209,19 @@ class Experiment:
         self._stable = self._stall = None
         self.phase = "braking"
 
+    def _at_rest(self, s: Sample) -> bool:
+        return (abs(s.q[self.i] - self._ref.q) <= C.kToleranceRadians
+                and abs(s.v[self.i]) <= C.kRestRadPerSec)
+
     def _advance(self, s: Sample, elapsed: float) -> None:
         motion = self._motion
         if motion is None:
             return
         v = s.v[self.i]
-        if self.phase == "outbound":
+        # Peak qualification spans settling and hold; speed dwell is motion-only.
+        if isinstance(motion, Leg) and self._outbound_id is None:
             self._peak = max(self._peak, abs(v), abs(s.peaks.speed[self.i]))
+        if self.phase == "outbound":
             signed = v if self._direction == "forward" else -v
             if .9 * self.speed <= signed <= 1.1 * self.speed:
                 if self._in_band is None:
@@ -227,7 +233,7 @@ class Experiment:
             return
         if isinstance(motion, Leg):
             self.phase = "settling"
-        if abs(s.q[self.i] - self._ref.q) > C.kToleranceRadians or abs(v) > C.kRestRadPerSec:
+        if not self._at_rest(s):
             self._stable = None
             return
         if self._stable is None:
