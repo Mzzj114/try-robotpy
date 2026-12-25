@@ -76,7 +76,8 @@ class Arm(commands2.Subsystem):
         super().__init__()
         self._capture = capture and wpilib.RobotBase.isSimulation()
         self._session: SimSession | None = None
-        self._held: Callable[[], bool] | None = None
+        self._held: list[Callable[[], bool]] = []
+        self._move_button: Callable[[], bool] | None = None
         self._move_down = False
         self._waiting_for_fixture = self._capture
         self._first_stage_arm_motors: list[rev.SparkMax] = []
@@ -332,14 +333,20 @@ class Arm(commands2.Subsystem):
         return session.controller.arm(sample)
 
     def _pressExperiment(self, move: Move, held: Callable[[], bool]) -> bool:
-        if not self._session or self._held is not None or not held():
+        if not self._session or not held():
             return False
-        self._held = held
-        return self.requestMove(move)
+        # Even a rejected press must fall before it can become a fresh edge.
+        if any(button is held for button in self._held):
+            return False
+        accepted = self.requestMove(move)
+        self._held.append(held)
+        if accepted:
+            self._move_button = held
+        return accepted
 
     def requestMove(self, move: Move) -> bool:
         session = self._session
-        if (not session or self._move_down or not wpilib.RobotBase.isSimulation()
+        if (not session or self._held or self._move_down or not wpilib.RobotBase.isSimulation()
                 or not wpilib.DriverStation.isEnabled() or not session.authority
                 or not session.locked or not session.log.healthy or session.peak_fault):
             return False
@@ -348,6 +355,7 @@ class Arm(commands2.Subsystem):
 
     def releaseMove(self) -> None:
         self._move_down = False
+        self._move_button = None
         if self._session:
             self._session.controller.release()
 
@@ -504,9 +512,12 @@ class Arm(commands2.Subsystem):
         Keeping voltage control here rather than in a default command ensures
         commands that require Arm cannot preempt the loop and leave stale voltage.
         """
-        if self._held is not None and not self._held():
-            self._held = None
-            self.releaseMove()
+        if self._held:
+            self._held = [button for button in self._held if button()]
+            if self._move_button is not None and not any(
+                button is self._move_button for button in self._held
+            ):
+                self.releaseMove()
         if self._session:
             self._setVoltages(*self._session.tick(
                 wpilib.Timer.getFPGATimestamp(), self.getAngles(), self.getVelocities(),

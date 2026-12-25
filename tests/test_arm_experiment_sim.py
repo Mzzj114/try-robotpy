@@ -133,6 +133,45 @@ def test_no_restart(control: Any, robot: Any, monkeypatch: pytest.MonkeyPatch, t
         assert any(r["leg-disposition"] == "suppressed" and r["leg-id"] == 1 for r in rows(path))
 
 
+def test_rejected_button_blocks_rearm(control: Any, robot: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from commands.arm_experiment import MoveArmExperiment
+
+    monkeypatch.setenv("ARM_EXPERIMENT_SIM", "1")
+    with control.run_robot():
+        assert robot.selectArmExperiment(screen("elbow"), tmp_path / "buttons.wpilog")
+        arm = robot.arm
+        forward = reverse = False
+        out = MoveArmExperiment(arm, "forward", lambda: forward)
+        back = MoveArmExperiment(arm, "reverse", lambda: reverse)
+        step(control)
+        assert arm.armExperiment()
+        forward = True
+        out.schedule()
+        step(control)
+        assert arm.lastFrame().label == "quasistatic-forward"
+        reverse = True
+        back.schedule()
+        step(control)
+        assert not out.isScheduled() and not back.isScheduled()
+        step(control, False)
+        forward = False
+        step(control)
+        assert not arm.armExperiment()
+        back.schedule()
+        step(control)
+        assert not back.isScheduled() and arm.lastFrame().label == "none"
+        reverse = False
+        step(control)
+        assert arm.armExperiment()
+        reverse = True
+        back.schedule()
+        step(control)
+        assert arm.lastFrame().label == "quasistatic-reverse"
+        reverse = False
+        step(control, False)
+        assert robot.exitArmExperiment()
+
+
 def test_physics_alignment(control: Any, robot: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("ARM_EXPERIMENT_SIM", "1")
     path = tmp_path / "roundtrip.wpilog"
