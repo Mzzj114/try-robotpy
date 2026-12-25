@@ -76,6 +76,7 @@ class Experiment:
         self.fault: str | None = None
         self._reset = False
         self._last: Sample | None = None
+        self._leg_counter = 0
         self._leg_id = 0
         self._outbound_id: int | None = None
         self._stage = 0
@@ -104,6 +105,7 @@ class Experiment:
         self.fault = None
         self._motion = None
         self._outbound_id = None
+        self._leg_id = 0
         self._ref = Ref(sample.q[self.i], 0, 0)
         self.phase = "ready"
         return True
@@ -132,7 +134,8 @@ class Experiment:
             self._covered = False
             self.phase = "outbound"
         self._held = True
-        self._leg_id += 1
+        self._leg_counter += 1
+        self._leg_id = self._leg_counter
         self._target_speed = self.speed
         self._motion = Leg(s.q[self.i], target, self.speed, self._accel)
         self._start = s.t

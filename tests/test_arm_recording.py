@@ -7,9 +7,9 @@ import wpiutil
 from wpiutil import log
 
 import subsystems.arm_recording as arm_recording
-from constants import ArmConstants, Joint, Pair, Peaks
-from subsystems.arm_experiment import Frame, Sample
-from subsystems.arm_profile import Ref
+from constants import ArmConstants, ArmExperimentConstants as C, Joint, Pair, Peaks
+from subsystems.arm_experiment import Experiment, Frame, Sample
+from subsystems.arm_profile import Leg, Qualification, Ref
 from subsystems.arm_recording import Recording
 
 ZERO: Pair = (0.0, 0.0)
@@ -62,6 +62,28 @@ def _frame(
         valid=valid,
         leg_id=leg_id,
         outbound_id=outbound_id,
+    )
+
+
+def _sample(
+    t: float,
+    q: Pair = HOME,
+    v: Pair = ZERO,
+    *,
+    enabled: bool = True,
+    authority: bool = True,
+    locked: bool = True,
+) -> Sample:
+    return Sample(
+        t=t,
+        sensor_t=t,
+        q=q,
+        v=v,
+        peaks=REST,
+        enabled=enabled,
+        logging=True,
+        authority=authority,
+        locked=locked,
     )
 
 
@@ -459,3 +481,99 @@ def test_periodic_flush(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert rec.close()
     assert created[0].flushes == 2
     assert created[0].stopped
+
+
+def test_rearm_preserves_terminal_leg_and_emits_idle_zero(tmp_path: Path) -> None:
+    accel = math.radians(20)
+    exp = Experiment(Qualification("elbow", 1.0, accel, ()))
+    assert exp.arm(_sample(0.0))
+    assert exp.press("forward")
+    sweep = Leg(HOME[1], C.kUpperTargetsRadians[1], exp.speed, accel)
+    n = 0
+    endpoint: Frame | None = None
+    while endpoint is None:
+        n += 1
+        t = n * 0.02
+        ref = sweep.at(t)
+        frame = exp.tick(_sample(t, q=(HOME[0], ref.q), v=(0.0, ref.v)))
+        assert not exp.fault
+        if frame.phase == "endpoint_hold":
+            endpoint = frame
+    assert endpoint is not None and endpoint.valid
+    assert endpoint.leg_id == 1 and endpoint.outbound_id is None
+
+    exp.release()
+    assert exp.press("home")
+    return_leg = Leg(endpoint.sample.q[1], HOME[1], exp.speed, accel)
+    return_frame: Frame | None = None
+    for _ in range(2):
+        n += 1
+        t = n * 0.02
+        ref = return_leg.at(t - endpoint.sample.t)
+        frame = exp.tick(_sample(t, q=(HOME[0], ref.q), v=(0.0, ref.v)))
+        assert not exp.fault
+        return_frame = frame
+    assert return_frame is not None and return_frame.phase == "return"
+    assert return_frame.leg_id == 2 and return_frame.outbound_id == endpoint.leg_id
+
+    n += 1
+    t = n * 0.02
+    suppressed = exp.tick(
+        _sample(t, q=return_frame.sample.q, v=return_frame.sample.v, enabled=False)
+    )
+    assert suppressed.phase == "suppressed" and suppressed.reason == "disabled"
+    assert suppressed.leg_id == return_frame.leg_id
+    assert suppressed.outbound_id == endpoint.leg_id
+
+    n += 1
+    t = n * 0.02
+    assert exp.arm(_sample(t))
+    n += 1
+    t = n * 0.02
+    ready = exp.tick(_sample(t))
+    assert ready.phase == "ready" and not ready.valid
+    assert ready.leg_id == 0 and ready.outbound_id is None
+
+    n += 1
+    t = n * 0.02
+    suppressed_after_arm = exp.tick(_sample(t, enabled=False))
+    assert suppressed_after_arm.phase == "suppressed"
+    assert suppressed_after_arm.leg_id == 0
+
+    n += 1
+    t = n * 0.02
+    assert exp.arm(_sample(t))
+    n += 1
+    t = n * 0.02
+    ready_again = exp.tick(_sample(t))
+    assert ready_again.phase == "ready" and ready_again.leg_id == 0
+
+    path = tmp_path / "rearm.wpilog"
+    rec = Recording(path, "elbow")
+    applied: Pair = (0.0, -0.1)
+    for frame in (
+        endpoint,
+        return_frame,
+        suppressed,
+        ready,
+        suppressed_after_arm,
+        ready_again,
+    ):
+        assert rec.append(frame, applied)
+    assert rec.close()
+
+    data, *_ = _decode(path)
+    dispositions: dict[int, str] = {}
+    links: dict[int, int] = {}
+    for leg_id, outbound_id, disposition in zip(
+        data["ArmExperiment/leg-id"],
+        data["ArmExperiment/outbound-id"],
+        data["ArmExperiment/leg-disposition"],
+    ):
+        dispositions[leg_id] = disposition
+        links[leg_id] = outbound_id
+    assert dispositions[1] == "completed"
+    assert dispositions[2] == "suppressed"
+    assert links[2] == endpoint.leg_id
+    assert dispositions[0] == "none"
+    assert links[0] == -1
