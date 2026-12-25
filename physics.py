@@ -26,6 +26,7 @@ from constants import (
     ModuleConstants,
     Peaks,
 )
+from subsystems.arm_profile import Brake, Leg, Qualification, effort, reserve
 
 if typing.TYPE_CHECKING:
     from robot import Robot
@@ -310,6 +311,101 @@ class _ArmSim:
             self.theta2 = ArmConstants.kSecondStageMaxAngle
             if self.omega2 > 0.0:
                 self.omega2 = 0.0
+
+
+def _screen_trial(
+    active: Joint, kp: float, accel: float, direction: int, release: bool
+) -> dict:
+    """Exercise a 5°/s round trip or a separate cruise release at 50 Hz."""
+    limits = ArmExperimentConstants
+    sim = _ArmSim()
+    sim.select_fixture(active)
+    i = 1 if active == "elbow" else 0
+    home = (sim.theta1, sim.theta2)[i]
+    target = (limits.kLowerTargetsRadians if direction < 0 else limits.kUpperTargetsRadians)[i]
+    speed = limits.kSpeedsRadPerSec[0]
+    outbound = Leg(home, target, speed, accel)
+    motion: Leg | Brake = outbound
+    dt = .02
+    tick = start = stable = 0
+    consecutive = longest = 0
+    peak_speed = peak_accel = 0.0
+    reversed_motion = settled = False
+    reason = None
+    q, v = home, 0.0
+    while True:
+        t = (tick - start) * dt
+        if release and motion is outbound and t >= outbound.ramp + .1:
+            motion = Brake(q, v, accel)
+            start, t = tick, 0.0
+        ref = motion.at(t)
+        volts = sum(effort(active, q, ref, kp))
+        if not math.isfinite(volts) or abs(volts) >= 12:
+            reason = "output"
+            break
+        sim.update(0 if i else volts, volts if i else 0, dt)
+        tick += 1
+        peaks = sim.take_peaks()
+        peak_speed = max(peak_speed, *peaks.speed)
+        peak_accel = max(peak_accel, *peaks.accel)
+        q, v = (sim.theta2, sim.omega2) if i else (sim.theta1, sim.omega1)
+        room = limits.kMaxRadians[i] - q if v >= 0 else q - limits.kMinRadians[i]
+        if peak_accel > limits.kScreenAccelRadPerSecSquared:
+            reason = "acceleration"
+        elif peak_speed > min(limits.kMaxSpeedRadPerSec, 1.1 * speed):
+            reason = "speed"
+        elif peaks.outside:
+            reason = "position"
+        elif room < reserve(v, limits.kStopDelaySeconds, accel):
+            reason = "stopping room"
+        elif t > motion.duration + 2:
+            reason = "settling timeout"
+        if reason:
+            break
+
+        if motion is outbound:
+            consecutive = consecutive + 1 if direction * v >= .9 * speed else 0
+            longest = max(longest, consecutive)
+        elif not release and direction * v < -speed / 2:
+            reversed_motion = True
+        # Demand ten consecutive endpoint holds before reversal or completion.
+        at_rest = abs(q - ref.q) <= math.radians(.25) and abs(v) <= math.radians(.25)
+        stable = stable + 1 if t >= motion.duration and at_rest else 0
+        if stable == 10:
+            if longest * dt < .1:
+                reason = "insufficient coverage"
+                break
+            if release or motion is not outbound:
+                if not release and not reversed_motion:
+                    reason = "missing reversal"
+                    break
+                settled = True
+                break
+            motion = Leg(target, home, speed, accel)
+            start, stable = tick, 0
+
+    return dict(
+        accel=accel, direction=direction, release=release, peak_speed=peak_speed,
+        peak_accel=peak_accel, at_speed_s=longest * dt,
+        reversed=reversed_motion, settled=settled,
+        reason=reason, failure_s=tick * dt if reason else None,
+    )
+
+
+def screen(active: Joint, kp: float = 1.0) -> Qualification:
+    """Keep all trial evidence through the first feasible acceleration cap."""
+    trials = []
+    for accel in ArmExperimentConstants.kAccelCapsRadPerSecSquared:
+        batch = [
+            _screen_trial(active, kp, accel, direction, release)
+            for release in (False, True)
+            for direction in (-1, 1)
+        ]
+        trials.extend(batch)
+        if all(t["reason"] is None for t in batch):
+            return Qualification(active, kp, accel, tuple(trials))
+    return Qualification(active, kp, None, tuple(trials))
+
 
 class PhysicsEngine:
     def __init__(self, physics_controller: PhysicsInterface, robot: "Robot") -> None:

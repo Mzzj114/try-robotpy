@@ -156,6 +156,10 @@ class ArmExperimentConstants:
 
     kMaxSpeedRadPerSec = math.radians(20)
     kMaxAccelRadPerSecSquared = math.radians(36)
+    kScreenAccelRadPerSecSquared = math.radians(32)
+    kAccelCapsRadPerSecSquared = tuple(math.radians(a) for a in (20, 10, 5, 2.5))
+    kStopDelaySeconds = 0.04
+    kStopUncertaintyRadians = math.radians(1)
     kPassiveDriftRadians = math.radians(2)
     kSpeedsRadPerSec = (math.radians(5), math.radians(10), math.radians(15))
     kMinRadians: Pair = (math.radians(60), math.radians(135))
