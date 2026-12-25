@@ -1,6 +1,6 @@
 # Home-locked arm identification with slow trajectories
 
-**Draft for approval · 2026-12-25** · Robot `4fae4f3` · `try-sysid` `e1ced4e`
+**Approved · 2026-12-25** · Robot `4fae4f3` · `try-sysid` `e1ced4e`
 
 ## Goal and scope
 
