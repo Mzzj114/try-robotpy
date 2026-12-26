@@ -20,6 +20,7 @@ class HardwareLog:
         self.error = ""
         self.closing = False
         self._queue: Queue[tuple[Frame, Observation, float] | str] = Queue(64)
+        self._last: Observation | None = None
         Thread(target=self._write, args=(profile,), daemon=True).start()
 
     @property
@@ -36,9 +37,10 @@ class HardwareLog:
             self.error = "recording backlog"
             return False
 
-    def finish(self, fault: str) -> None:
+    def finish(self, fault: str, last: Observation | None = None) -> None:
         if not self.closing:
             self.closing = True
+            self._last = last
             try:
                 self._queue.put_nowait(fault)
             except Full:
@@ -65,6 +67,12 @@ class HardwareLog:
                                     profile=asdict(profile), closed=True, samples=count, fault=item,
                                     can=ArmConstants.kFirstStageMotorIDs + ArmConstants.kSecondStageMotorIDs,
                                     confirmed=True, sha256=digest.hexdigest())
+                    if self._last:
+                        manifest["last_status"] = [
+                            dict(faults=m.faults, sticky_faults=m.sticky_faults, warnings=m.warnings,
+                                 sticky_warnings=m.sticky_warnings, reset=m.reset)
+                            for m in self._last.motors]
+                        manifest["last_read_s"] = self._last.t
                     with (self.folder / "session.json").open("x", encoding="utf8") as out:
                         json.dump(manifest, out, indent=2, allow_nan=False)
                     return

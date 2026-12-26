@@ -72,6 +72,11 @@ class Motor:
     duty: float
     bus: float
     current: float
+    faults: int = 0
+    sticky_faults: int = 0
+    warnings: int = 0
+    sticky_warnings: int = 0
+    reset: bool = False
 
     @property
     def volts(self) -> float:
@@ -138,7 +143,7 @@ class HardwareSession:
         self._sent = ZERO
         return ZERO
 
-    def _check(self, obs: Observation, dt: float) -> str:
+    def _check(self, obs: Observation, dt: float, disabled: bool) -> str:
         p = self.profile
         if (len(obs.motors) != 6 or not math.isfinite(obs.t)
                 or not 0 <= obs.t-obs.sensor_t <= C.kMaxAgeSeconds
@@ -147,29 +152,41 @@ class HardwareSession:
             return "stale or missing samples"
         accel = []
         for n, m in enumerate(obs.motors):
+            if m.faults or m.sticky_faults or m.warnings or m.sticky_warnings or m.reset:
+                return f"CAN {n+4} fault, warning or reset"
             if (not all(map(math.isfinite, (m.q, m.v, m.duty, m.bus, m.current)))
                     or not 0 < m.bus <= 16 or abs(m.duty) > 1 or m.current < 0):
                 return "invalid motor reading"
+            # Even the earliest previous position and latest new one must be
+            # reachable at the speed ceiling. A shared encoder jump can agree.
+            if self._last and len(self._last.motors) == 6:
+                travel = C.kMaxSpeedRadPerSec * (obs.t - self._last.sensor_t)
+                if abs(m.q-self._last.motors[n].q) > travel + 1e-12:
+                    return f"CAN {n+4} position jump"
             a = (m.v-self._last.motors[n].v)/dt if self._last else 0.
             accel.append(a)
             if abs(m.v) > C.kMaxSpeedRadPerSec or abs(a) > C.kMaxAccelRadPerSecSquared:
                 return "motion limit"
             lead = 3 * (n // 3)
+            passive = (n < 3) == (self.joint == "elbow")
+            if (passive or self.controller is None) and m.duty != 0:
+                return f"CAN {n+4} unexpected output"
             if self.confirmed:
                 delta = m.q-self._reference[n]
                 if (abs(delta - (obs.motors[lead].q-self._reference[lead])) > C.kToleranceRadians
                         or abs(m.v-obs.motors[lead].v) > C.kOpposingRadPerSec):
                     return "encoder disagreement"
-                if (n < 3) == (self.joint == "elbow") and abs(delta) >= C.kPassiveDriftRadians:
+                if passive and abs(delta) >= C.kPassiveDriftRadians:
                     return "fixture drift"
             if p:
                 if m.current > p.current_a or m.bus < p.min_bus_v or abs(m.volts) > p.voltage_v:
                     return "current or voltage limit"
+                # Disable may already have removed the previous holding request.
+                if disabled and m.duty == 0:
+                    continue
                 if (abs(m.volts-obs.motors[lead].volts) > p.agreement_v
                         or abs(m.volts-self._sent[n//3]) > p.agreement_v):
                     return "applied voltage disagreement"
-            elif m.duty != 0:
-                return "unexpected output"
         self.v = obs.motors[0].v, obs.motors[3].v
         self.a = accel[0], accel[3]
         if self.confirmed:
@@ -212,8 +229,8 @@ class HardwareSession:
         if self.fault and not self.controller:
             return ZERO
         dt = obs.t-self._last.t if self._last else .02
-        bad = self._check(obs, dt)
-        self._last = obs
+        bad = self._check(obs, dt, c.mode == "disabled")
+        self._last = obs if len(obs.motors) == 6 else None
         if c.mode not in ("disabled", "teleop") or not c.healthy or not c.connected or bad:
             reason = bad or "controller, mode or device unavailable"
             if self.confirmed or self.controller:
@@ -254,6 +271,7 @@ class HardwareSession:
         peaks = Peaks((abs(self.v[0]), abs(self.v[1])), (abs(self.a[0]), abs(self.a[1])), False)
         sample = Sample(obs.t, obs.sensor_t, self.q, self.v, peaks, True, c.logging, True, True)
         if self.controller is None:
+            self.frame = None
             self.controller = Experiment(Qualification(self.joint, p.kp, p.accel, ()), model=p.effort)
             self._direction = "forward"
             if not self.controller.arm(sample):
@@ -281,7 +299,8 @@ class HardwareSession:
                 or f.phase == "suppressed"):
             return self.inhibit("output or slew limit")
         self._sent = f.volts
-        if not old and len(c.buttons) == 1 and not self.fault and before == f.phase:
+        if (not old and len(c.buttons) == 1 and not self.fault and before == f.phase
+                and all(abs(m.v) <= C.kStartRadPerSec for m in obs.motors)):
             move = c.buttons[0]
             if move in ("home", self._direction) and move != "done":
                 exp.press(move)

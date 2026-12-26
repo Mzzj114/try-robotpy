@@ -40,6 +40,11 @@ class Requests:
     """Single-use, same-mode dashboard commands consumed on the main thread."""
     def __init__(self) -> None:
         self.pending: tuple[str, str, float] | None = None
+        self.after = 0.
+
+    def boundary(self, t: float) -> None:
+        self.pending = None
+        self.after = t
 
     def submit(self, name: str, state: str, t: float) -> None:
         self.pending = (name if self.pending is None else "", state, t)
@@ -50,7 +55,7 @@ class Requests:
             return ""
         name, submitted, t = pending
         expected = "teleop" if name == "arm" else "disabled"
-        return name if submitted == state == expected and 0 <= now-t <= .04 else ""
+        return name if submitted == state == expected and self.after < t <= now and now-t <= .04 else ""
 
 
 def checked(m: rev.SparkMax, getter: Callable[[], T]) -> T:
@@ -105,12 +110,13 @@ def configure(m: rev.SparkMax, current: int | None) -> str:
 
 def read_motor(m: rev.SparkMax) -> Motor:
     encoder = m.getEncoder()
-    if (checked(m, m.getFaults).rawBits or checked(m, m.getStickyFaults).rawBits
-            or checked(m, m.getWarnings).rawBits or checked(m, m.getStickyWarnings).rawBits):
-        raise RuntimeError(f"CAN {m.getDeviceId()} fault, warning or reset")
+    warnings = checked(m, m.getWarnings)
+    sticky = checked(m, m.getStickyWarnings)
     return Motor(checked(m, encoder.getPosition), checked(m, encoder.getVelocity),
                  checked(m, m.getAppliedOutput), checked(m, m.getBusVoltage),
-                 checked(m, m.getOutputCurrent))
+                 checked(m, m.getOutputCurrent), checked(m, m.getFaults).rawBits,
+                 checked(m, m.getStickyFaults).rawBits, warnings.rawBits, sticky.rawBits,
+                 warnings.hasReset or sticky.hasReset)
 
 
 class HardwareIO:
@@ -122,6 +128,7 @@ class HardwareIO:
         self.last: Observation | None = None
         self.maxima = ZERO
         self.problem = ""
+        self.stop_error = ""
         self.sim = wpilib.RobotBase.isSimulation()
         profiles = {} if self.sim else PROFILES
         self.session = HardwareSession(profiles)
@@ -144,13 +151,20 @@ class HardwareIO:
                     self.session.inhibit(str(exc) or "startup failed")
         self.commands = []
         for title, name in ACTIONS.items():
-            command = commands2.InstantCommand(lambda key=name: self.requests.submit(key, mode(), CLOCK()))
+            command = commands2.InstantCommand(lambda key=title: self._request(key))
             if name != "arm":
                 command = command.ignoringDisable(True)
             command.setName(title)
             self.commands.append(command)
             wpilib.SmartDashboard.putData(PREFIX + title, command)
         self.publish()
+
+    def _request(self, title: str) -> None:
+        # A queued command may initialize after a mode change. Use the incoming
+        # NetworkTables write time on the roboRIO's local clock, not callback time.
+        entry = wpilib.SmartDashboard.getEntry(PREFIX + title + "/running")
+        if entry.getBoolean(False):
+            self.requests.submit(ACTIONS[title], mode(), entry.getLastChange() / 1e6)
 
     def _buttons(self) -> tuple[str, ...]:
         buttons = []
@@ -182,8 +196,6 @@ class HardwareIO:
             raise RuntimeError("mode change during read or brownout")
         was_confirmed = s.confirmed
         output = s.tick(obs, Controls(state, action, buttons, connected, True, recording))
-        if self.log and not self.log.closing and not s.confirmed:
-            self.log.finish(s.fault or ("incomplete" if not s.frame or s.frame.phase != "ready" else ""))
         if self.log and self.log.error:
             self.problem = self.log.error
         if not was_confirmed and s.confirmed and s.profile:
@@ -208,16 +220,24 @@ class HardwareIO:
                 motor.setVoltage(output[index//3])
                 if motor.getLastError() != rev.REVLibError.kOk:
                     raise RuntimeError(f"CAN {motor.getDeviceId()} output failed")
+            s = self.session
+            if self.log and not self.log.closing and not s.confirmed:
+                reason = s.fault or ("incomplete" if not s.frame or s.frame.phase != "ready" else "")
+                self.log.finish(reason, self.last)
         except Exception as exc:
             self.problem = str(exc) or "I/O failure"
             self.session.inhibit(self.problem)
+            lost = []
             for motor in self.motors:
                 try:
-                    motor.stopMotor()
+                    checked(motor, motor.stopMotor)
                 except Exception:
-                    self.problem = "Lost motor authority: DISABLE"
+                    lost.append(str(motor.getDeviceId()))
+            if lost and not self.stop_error:
+                self.stop_error = "DISABLE: stop unconfirmed CAN " + ", ".join(lost)
+                wpilib.reportError(self.stop_error)
             if self.log:
-                self.log.finish(self.session.fault)
+                self.log.finish(self.stop_error or self.session.fault, self.last)
 
     def publish(self) -> None:
         s, obs = self.session, self.last
@@ -230,8 +250,9 @@ class HardwareIO:
                         "shoulder": "Shoulder moving / fasten elbow 180 deg"}.get(s.joint, "None"),
             "Home": "Manually confirmed" if s.confirmed else "Unconfirmed / raw angles",
             "Next": s.message,
-            "Blockers": s.fault or self.problem or blocked or "Check setup and recording",
-            "Fault": s.fault or "None",
+            "Blockers": self.stop_error or s.fault or self.problem or blocked or (
+                "Clear" if s._verified and self.log and self.log.healthy else "Verify home and log"),
+            "Fault": self.stop_error or s.fault or "None",
             "Recording": "Closed" if not self.log else
                 (self.log.error or ("Saved" if self.log.done.is_set() else
                                     "Recording" if self.log.healthy else "Opening / closing")),

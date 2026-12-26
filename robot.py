@@ -209,12 +209,16 @@ class Robot(commands2.TimedCommandRobot):
 
 
     def disabledInit(self) -> None:
+        if self.hardware_sysid:
+            self.arm.hardware.requests.boundary(wpilib.Timer.getFPGATimestamp())
         print("[disabledInit]")
 
     def disabledPeriodic(self) -> None:
         pass
 
     def autonomousInit(self) -> None:
+        if self.hardware_sysid:
+            self.arm.hardware.requests.boundary(wpilib.Timer.getFPGATimestamp())
         if self._capture or self.hardware_sysid:
             return
         print(f"[autonomousInit] Running auto '{AutoConstants.kAutoName}'")
@@ -224,6 +228,8 @@ class Robot(commands2.TimedCommandRobot):
         pass
 
     def teleopInit(self) -> None:
+        if self.hardware_sysid:
+            self.arm.hardware.requests.boundary(wpilib.Timer.getFPGATimestamp())
         if self._capture or self.hardware_sysid:
             return
         print("[teleopInit]")
@@ -234,6 +240,8 @@ class Robot(commands2.TimedCommandRobot):
         pass
 
     def testInit(self) -> None:
+        if self.hardware_sysid:
+            self.arm.hardware.requests.boundary(wpilib.Timer.getFPGATimestamp())
         print("[testInit]")
 
     def testPeriodic(self) -> None:

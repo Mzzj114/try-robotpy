@@ -42,9 +42,31 @@ def test_hardware_selection() -> None:
                            (-1)**n*speed if j < 6 else 0),
                        "leg-disposition": "completed" if j >= 6 else "active"}
             t += 20000
-    assert len(select(rows, runs, "elbow")) == 6
+    with pytest.raises(ValueError, match="return"):
+        select(rows, runs, "elbow")
     rows.pop(max(rows))
     assert not select(rows, runs, "elbow")
+
+
+def test_measured_hold() -> None:
+    from tools.arm_hardware_report import check_hold
+    samples = [dict(phase="settling" if n < 13 else "holding" if n < 38 else "ready",
+                    **{"sensor-time": n*.02, "raw-q-elbow": math.pi, "raw-v-elbow": 0.})
+               for n in range(40)]
+    check_hold(samples, "elbow", 180)
+    samples[28]["raw-v-elbow"] = math.radians(.3)
+    with pytest.raises(ValueError, match="stationary"):
+        check_hold(samples, "elbow", 180)
+
+
+def test_terminal_health() -> None:
+    from tools.arm_hardware_report import check_closure
+    motor = dict(reset=False, faults=0, sticky_faults=0, warnings=0, sticky_warnings=0)
+    manifest = dict(last_status=[motor.copy() for _ in range(6)], last_read_s=1.02)
+    check_closure(manifest, 1.)
+    manifest["last_status"][5]["reset"] = True
+    with pytest.raises(ValueError, match="closure"):
+        check_closure(manifest, 1.)
 
 
 @pytest.mark.parametrize("issue", ["digest", "session", "partial"])

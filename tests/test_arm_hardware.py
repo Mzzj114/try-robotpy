@@ -132,6 +132,56 @@ def test_reject(failure: dict) -> None:
     assert d.step("confirm") == ZERO and d.s.fault == reason and not d.s.armed
 
 
+def test_restrained_output_below_agreement_limit() -> None:
+    d = Desk("shoulder")
+    d.arm()
+    assert d.step(bad={"duty": .001}) == ZERO
+    assert d.s.fault and not d.s.armed
+
+
+def test_disable_after_return_cuts_holding_voltage() -> None:
+    d = Desk()
+    d.arm()
+    for move, target in (("forward", "endpoint_hold"), ("home", "ready")):
+        for n in range(800):
+            d.step(buttons=(move,))
+            if n and d.s.frame.phase == target:
+                break
+        d.step()
+    assert d.s.frame.valid and d.s.frame.phase == "ready" and d.s.frame.outbound_id == 1
+    # Reproduce a holding request above the agreement threshold before DS cuts power.
+    d.s._sent = (0., .08)
+    d.teleop = False
+    d.u = ZERO
+    assert d.step() == ZERO
+    assert not d.s.fault and not d.s.armed
+    assert d.s.frame.valid and d.s.frame.outbound_id == 1
+
+
+def test_reset_evidence() -> None:
+    d = Desk()
+    d.arm()
+    assert d.step(bad={"reset": True, "sticky_warnings": 1}) == ZERO
+    assert d.s.fault and "CAN 9" in d.s.fault
+
+
+def test_stationary_lead_cannot_mask_moving_motor() -> None:
+    d = Desk()
+    d.arm()
+    d.step(buttons=("forward",), bad={"v": math.radians(.2)})
+    assert d.s.controller.phase == "ready"
+    d.step(buttons=("forward",))
+    assert d.s.controller.phase == "ready"  # still requires a fresh press
+
+
+def test_impossible_displacement_even_when_all_encoders_agree() -> None:
+    d = Desk()
+    d.arm()
+    d.plant.theta2 += math.radians(1.5)
+    assert d.step(buttons=("forward",)) == ZERO
+    assert d.s.fault
+
+
 @pytest.mark.parametrize("joint", ["shoulder", "elbow"])
 def test_walk(joint: Joint) -> None:
     d = Desk(joint)
@@ -181,14 +231,20 @@ def test_hardware_log(tmp_path: Path) -> None:
     assert manifest["fault"] == "interrupted" and manifest["samples"] == 40
     names = {}
     volts = []
+    evidence = []
     for r in DataLogReader(str(log.folder / "elbow.wpilog")):
         if r.isStart():
             names[r.getStartData().entry] = r.getStartData().name
         elif not r.isControl() and names[r.getEntry()] == "voltage-elbow-elbow":
             volts.append(r.getDouble())
+        elif not r.isControl() and names[r.getEntry()] == "ArmExperiment/hardware":
+            evidence.append(json.loads(r.getString()))
     assert volts[-1] == pytest.approx(d.s._last.applied[1])
     assert volts[-1] != d.s.frame.volts[1]
     assert "ArmExperiment/estimated-accel-elbow" in names.values()
+    assert len(evidence) == 40
+    for m in evidence[-1]["motors"]:
+        assert not any(m[k] for k in ("faults", "warnings", "sticky_faults", "sticky_warnings", "reset"))
     assert not log.append(d.s.frame, d.s._last, d.s.margin)
 
 
@@ -236,6 +292,10 @@ def test_full_hardware_recording(joint: Joint, tmp_path: Path) -> None:
             tick("", q, 0.)
             assert d.s.frame.valid
             assert d.s.frame.phase == ("ready" if move == "home" else "endpoint_hold")
-    log.finish("")
+    d.teleop = False
+    d.u = ZERO
+    assert d.step() == ZERO and not d.s.fault
+    log.finish(d.s.fault, d.s._last)
     assert log.done.wait(5) and not log.error
-    assert json.loads((log.folder / "session.json").read_text())["samples"] > 1000
+    manifest = json.loads((log.folder / "session.json").read_text())
+    assert manifest["samples"] > 1000 and len(manifest["last_status"]) == 6

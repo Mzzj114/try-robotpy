@@ -154,7 +154,7 @@ class Peaks(NamedTuple):
 
 
 class ArmExperimentConstants:
-    """Simulation-only limits and targets for the home fixtures."""
+    """Shared outer limits and targets for the home fixtures."""
 
     kMaxSpeedRadPerSec = math.radians(20)
     kMaxAccelRadPerSecSquared = math.radians(36)

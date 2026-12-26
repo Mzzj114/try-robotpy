@@ -142,8 +142,8 @@ coefficients into it. There is no runtime authorization switch.
 
 ## 4. Powered runs — qualified fixture only
 
-1. Confirm the test log has opened, **Fault** is `None`, clock is live,
-   and no blocker remains. Spotter confirms clearance. Enable **Teleop**
+1. Confirm **Recording** is `Recording`, **Fault** is `None`, clock is live,
+   and **Blockers** reads `Clear`. Spotter confirms clearance. Enable **Teleop**
    with hands off all Xbox buttons. Wait another full second; if either
    joint moves, disable and inspect. Click **Start Arm Characterization**.
    Check **ARMED**, **ready** and **5 deg/s**. This can apply holding torque.
@@ -170,6 +170,10 @@ energy isolation. Preserve logs and the first fault. Check the cause with
 the controls and mechanical leads. Correct it, requalify where required,
 restart and repeat physical confirmation. A latched fault cannot be cleared
 by a dashboard click. If the display freezes, use Driver Station directly.
+`DISABLE: stop unconfirmed CAN …` means the software could not confirm
+one or more controller stop writes. Treat the mechanism as still powered.
+Use Driver Station emergency stop for danger and follow the team's emergency
+isolation procedure. Never enter the swept area to investigate a live fault.
 
 ## 5. Retrieve and check recordings
 
