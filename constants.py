@@ -53,6 +53,8 @@ class DriveConstants:
     kDriveDeadband = 0.09
 
 class ArmConstants:
+    # Startup-only, dedicated build. No drive/auto/debug. No power without reviewed profiles.
+    kHardwareSysId = False
     kFirstStageMotorIDs = [4, 5, 6]
     kFirstStageGearRatio = 1/60
     kGrabberGearRatio= 7/24

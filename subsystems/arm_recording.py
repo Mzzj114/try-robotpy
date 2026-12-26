@@ -82,10 +82,11 @@ def _leg_disposition(frame: Frame) -> str:
 class Recording:
     """Write paired shoulder/elbow measurements from Frames in one fixture."""
 
-    def __init__(self, path: Path, active: Joint) -> None:
+    def __init__(self, path: Path, active: Joint, *, hardware: bool = False) -> None:
         if active not in ("elbow", "shoulder"):
             raise ValueError("Unknown active joint")
         self.active = active
+        self._hardware = hardware
         self._i = 1 if active == "elbow" else 0
         self._healthy = True
         self._closed = False
@@ -126,8 +127,10 @@ class Recording:
             self._start(f"velocity-shoulder-{suffix}", "double", "turns_per_second"),
             self._start(f"velocity-elbow-{suffix}", "double", "turns_per_second"),
         )
+        self._hardware_entry = self._start("ArmExperiment/hardware", "string") if self._hardware else None
         self._diag_doubles = tuple(
-            (name, self._start(f"ArmExperiment/{name}", "double", unit))
+            (name, self._start("ArmExperiment/" + (
+                name.replace("peak-", "estimated-") if self._hardware else name), "double", unit))
             for name, unit in _DIAG_DOUBLES
         )
         self._diag_booleans = tuple(
@@ -143,7 +146,7 @@ class Recording:
             for name in _DIAG_INTEGERS
         )
 
-    def append(self, frame: Frame, applied: Pair) -> bool:
+    def append(self, frame: Frame, applied: Pair, *, hardware: str = "") -> bool:
         if self._closed or not self._healthy:
             return False
         sample = frame.sample
@@ -215,6 +218,10 @@ class Recording:
             if state != self._state:
                 self._writer.appendString(self._state_entry, state, timestamp)
                 self._state = state
+            if self._hardware_entry is not None:
+                if not hardware:
+                    raise ValueError("missing hardware observation")
+                self._writer.appendString(self._hardware_entry, hardware, timestamp)
             for entry, value in zip(self._voltage_entries, applied):
                 self._writer.appendDouble(entry, value, timestamp)
             for entry, value in zip(self._position_entries, positions):

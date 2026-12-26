@@ -16,7 +16,7 @@ from commands.align_to_pose import AlignToPose
 from commands.sysid import SteeringSysIdCommands
 from commands.tune_path_pid import TunePathRotationPID, TunePathTranslationPID
 from commands.tune_pid import TuneDrivePID, TuneTurnFF, TuneTurnPID
-from constants import AutoConstants, OIConstants
+from constants import ArmConstants, AutoConstants, OIConstants
 
 from debug_agent import DebugAgent
 from subsystems.swerve_drive import SwerveDrive
@@ -28,6 +28,14 @@ from commands.arm_auto import getArmAuto
 class Robot(commands2.TimedCommandRobot):
     def robotInit(self) -> None:
         """Create subsystems, input devices, and default commands."""
+
+        self.hardware_sysid = ArmConstants.kHardwareSysId
+        if self.hardware_sysid:
+            # Dedicated startup: never register drive, ordinary commands, tuning or debug.
+            self._capture = False
+            self.arm = Arm(hardware=True)
+            self.addPeriodic(self.arm.hardware.publish, .1)
+            return
 
         self.swerve = SwerveDrive()
 
@@ -166,6 +174,8 @@ class Robot(commands2.TimedCommandRobot):
 
     def robotPeriodic(self) -> None:
         """Run the command scheduler and publish driver input every loop."""
+        if self.hardware_sysid:
+            return  # TimedCommandRobot owns the single scheduler tick.
         if self._capture:
             # TimedCommandRobot already runs the scheduler at a 5 ms offset.
             self.swerve.stop()
@@ -205,7 +215,7 @@ class Robot(commands2.TimedCommandRobot):
         pass
 
     def autonomousInit(self) -> None:
-        if self._capture:
+        if self._capture or self.hardware_sysid:
             return
         print(f"[autonomousInit] Running auto '{AutoConstants.kAutoName}'")
         self.auto_command.schedule()
@@ -214,7 +224,7 @@ class Robot(commands2.TimedCommandRobot):
         pass
 
     def teleopInit(self) -> None:
-        if self._capture:
+        if self._capture or self.hardware_sysid:
             return
         print("[teleopInit]")
         # Do not let a long auto keep driving into the teleop period.

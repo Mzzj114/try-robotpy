@@ -72,8 +72,14 @@ class Arm(commands2.Subsystem):
     _KEY_FIRST_FF_PREFIX = "PID/Arm First Stage FF"
     _KEY_SECOND_FF_PREFIX = "PID/Arm Second Stage FF"
 
-    def __init__(self, *, capture: bool = False) -> None:
+    def __init__(self, *, capture: bool = False, hardware: bool = False) -> None:
         super().__init__()
+        self.hardware = None
+        if hardware:
+            from subsystems.arm_hardware_io import HardwareIO
+
+            self.hardware = HardwareIO()
+            return
         self._capture = capture and wpilib.RobotBase.isSimulation()
         self._session: SimSession | None = None
         self._held: list[Callable[[], bool]] = []
@@ -512,6 +518,9 @@ class Arm(commands2.Subsystem):
         Keeping voltage control here rather than in a default command ensures
         commands that require Arm cannot preempt the loop and leave stale voltage.
         """
+        if self.hardware is not None:
+            self.hardware.periodic()
+            return
         if self._held:
             self._held = [button for button in self._held if button()]
             if self._move_button is not None and not any(

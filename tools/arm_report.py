@@ -33,11 +33,12 @@ def choose(records: list[dict]) -> tuple[list[str], list[str]]:
     return ordered[:4], ordered[4:]
 
 
-def config(folder: Path, joint: str, ids: list[str], holdout: bool = False) -> Path:
+def config(folder: Path, joint: str, ids: list[str], holdout: bool = False,
+           *, hardware: bool = False) -> Path:
     path = folder / (joint + (".replay" if holdout else "") + ".toml")
     text = "" if ids else "# NON-RUNNABLE TEMPLATE: no complete audited set. Keep runs empty.\n"
     text += f'''schema_version = 1
-source = "simulation"
+source = "{"hardware" if hardware else "simulation"}"
 model = "arm"
 unit = "turn"
 motor = "{joint}"
@@ -56,7 +57,8 @@ velocity = "velocity-shoulder-{joint}"
 '''
     if joint == "elbow":
         text += 'link2_position = "position-elbow-elbow"\nlink2_velocity = "velocity-elbow-elbow"\n'
-    text += f'\n[[inputs]]\npath = "{joint}.wpilog"\nruns = {json.dumps(ids)}\n'
+    prefix = "../" if hardware else ""
+    text += f'\n[[inputs]]\npath = "{prefix}{joint}.wpilog"\nruns = {json.dumps(ids)}\n'
     if joint == "elbow":
         text += "shoulder_deg = 90\n"
     path.write_text(text, encoding="utf8")
@@ -74,9 +76,9 @@ def residual(measured: Sequence[float], predicted: Sequence[float]) -> dict:
                 ratio=ratio, passed=ratio is not None and ratio <= .2)
 
 
-def fit_runs(folder: Path, joint: str, records: list[dict], truth: dict) -> dict:
+def fit_runs(folder: Path, joint: str, records: list[dict], truth: dict | None) -> dict:
     train, held = choose(records)
-    path = config(folder, joint, train)
+    path = config(folder, joint, train, hardware=truth is None)
     output = dict(status="inconclusive", recommendations=[], train=train, holdout=held,
                   issues=[], replay={}, delay={}, errors={},
                   gravity="kG1 - kG2" if joint == "shoulder" else "kG_elbow")
@@ -93,11 +95,12 @@ def fit_runs(folder: Path, joint: str, records: list[dict], truth: dict) -> dict
         output["reason"] = "training rejected or unresolved"
         return output
     limits = dict(kS=.05, kV=.05, kA=.10, kG=.10)
-    for key in limits:
-        error = abs(getattr(gains, key) - truth[key])
-        output["errors"][key] = error if key == "kS" else error / abs(truth[key])
+    if truth is not None:
+        for key in limits:
+            error = abs(getattr(gains, key) - truth[key])
+            output["errors"][key] = error if key == "kS" else error / abs(truth[key])
 
-    request = resolve(config(folder, joint, held, holdout=True))
+    request = resolve(config(folder, joint, held, holdout=True, hardware=truth is None))
     for selection in request.selections:
         run = prepare(selection, request.processing)
         direction = selection.run.label.split("-")[-1]
@@ -115,7 +118,7 @@ def fit_runs(folder: Path, joint: str, records: list[dict], truth: dict) -> dict
                 output[key][direction] = dict(passed=False, reason=str(exc))
     scores = output["replay"]
     if (set(scores) == {"forward", "reverse"} and all(s["passed"] for s in scores.values())
-            and all(output["errors"][k] <= limit for k, limit in limits.items())):
+            and (truth is None or all(output["errors"][k] <= limit for k, limit in limits.items()))):
         output.update(status="passed", gains={k: getattr(gains, k) for k in limits})
     else:
         output["reason"] = "truth or directional replay gate failed"

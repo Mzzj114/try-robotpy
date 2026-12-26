@@ -1,13 +1,13 @@
-"""Simulation-only arm motion supervisor. Keep ticking after command release.
+"""Arm motion supervisor. Keep ticking after command release.
 
 See docs/superpowers/specs/2026-12-25-arm-trajectory-sysid-design.md.
 """
 
 from dataclasses import dataclass
 import math
-from typing import Literal
+from typing import Callable, Literal
 
-from constants import ArmConstants, ArmExperimentConstants as C, Pair, Peaks
+from constants import ArmConstants, ArmExperimentConstants as C, Joint, Pair, Peaks
 from subsystems.arm_profile import Brake, Leg, Qualification, Ref, effort, reserve
 
 HOME = ArmConstants.kStowPoseRadians
@@ -70,7 +70,9 @@ def _home(s: Sample) -> bool:
 class Experiment:
     """One fixed active joint; command ownership never controls the stop loop."""
 
-    def __init__(self, qualification: Qualification) -> None:
+    def __init__(self, qualification: Qualification, *,
+                 model: Callable[[Joint, float, Ref, float], Pair] = effort) -> None:
+        self._model = model
         self.active = qualification.active
         self.i = 1 if self.active == "elbow" else 0
         self._kp = qualification.kp
@@ -286,7 +288,7 @@ class Experiment:
         self._reset |= not s.enabled
         return self._frame(s)
 
-    def tick(self, sample: Sample) -> Frame:
+    def tick(self, sample: Sample, *, abort: str = "") -> Frame:
         s = sample
         if self.phase == "disarmed":
             return self._frame(s)
@@ -300,7 +302,7 @@ class Experiment:
         assert prev is not None
         if max(s.t - prev.t, s.sensor_t - prev.sensor_t) > C.kMaxAgeSeconds + 1e-12:
             return self._suppress(s, "stale")
-        reason = self._violation(s, prev)
+        reason = self._violation(s, prev) or abort
         if not self._margin(s):
             return self._suppress(s, reason or "reserve")
         elapsed = s.t - self._start
@@ -310,7 +312,7 @@ class Experiment:
         if self.phase == "braking" and isinstance(self._motion, Leg):
             self._brake(s)
             elapsed = 0.
-        terms = effort(self.active, s.q[self.i], self._ref, self._kp)
+        terms = self._model(self.active, s.q[self.i], self._ref, self._kp)
         if not abs(sum(terms)) <= C.kMaxRequestVolts:
             tracking = "saturation"
         if self.fault and tracking:
@@ -319,7 +321,7 @@ class Experiment:
             self.fault = reason or tracking
             self._valid = False
             self._brake(s)
-            terms = effort(self.active, s.q[self.i], self._ref, self._kp)
+            terms = self._model(self.active, s.q[self.i], self._ref, self._kp)
             if not abs(sum(terms)) <= C.kMaxRequestVolts:
                 return self._suppress(s, "saturation")
         else:

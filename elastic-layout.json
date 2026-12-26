@@ -253,6 +253,35 @@
           }
         ]
       }
+    },
+    {
+      "name": "Arm SysId",
+      "grid_layout": {
+        "layouts": [],
+        "containers": [
+          {"title":"1a · Select Elbow","x":0,"y":0,"width":256,"height":128,"type":"Command","properties":{"topic":"/SmartDashboard/Arm SysId/Select Elbow","period":0.06,"show_type":false,"maximize_button_space":true}},
+          {"title":"1b · Select Shoulder","x":256,"y":0,"width":256,"height":128,"type":"Command","properties":{"topic":"/SmartDashboard/Arm SysId/Select Shoulder","period":0.06,"show_type":false,"maximize_button_space":true}},
+          {"title":"2 · Confirm Home and Restraint","x":512,"y":0,"width":384,"height":128,"type":"Command","properties":{"topic":"/SmartDashboard/Arm SysId/Confirm Home and Restraint","period":0.06,"show_type":false,"maximize_button_space":true}},
+          {"title":"3 · Start Arm Characterization","x":896,"y":0,"width":384,"height":128,"type":"Command","properties":{"topic":"/SmartDashboard/Arm SysId/Start Arm Characterization","period":0.06,"show_type":false,"maximize_button_space":true}},
+          {"title":"Mode","x":0,"y":128,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Mode","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Fixture","x":256,"y":128,"width":512,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Fixture","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Home","x":768,"y":128,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Home","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Live clock","x":1024,"y":128,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Heartbeat","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Next action","x":0,"y":256,"width":640,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Next","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Blockers","x":640,"y":256,"width":640,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Blockers","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Latched fault · B abort / DS disable","x":0,"y":384,"width":512,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Fault","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Phase","x":512,"y":384,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Phase","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Target speed","x":768,"y":384,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Speed","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Age bound","x":1024,"y":384,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Age","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Shoulder · angle / speed / estimated acceleration / lead voltage / max current","x":0,"y":512,"width":896,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Shoulder","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Restrained joint drift","x":896,"y":512,"width":384,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Drift","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Elbow · angle / speed / estimated acceleration / lead voltage / max current","x":0,"y":640,"width":896,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Elbow","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Stopping margin","x":896,"y":640,"width":384,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Margin","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Measured peaks","x":0,"y":768,"width":384,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Peaks","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"Recording","x":384,"y":768,"width":256,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Recording","period":0.1,"data_type":"string","show_submit_button":false}},
+          {"title":"roboRIO folder","x":640,"y":768,"width":640,"height":128,"type":"Text Display","properties":{"topic":"/SmartDashboard/Arm SysId/Folder","period":0.1,"data_type":"string","show_submit_button":false}}
+        ]
+      }
     }
   ]
 }

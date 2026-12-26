@@ -412,6 +412,8 @@ class PhysicsEngine:
         """Bind simulation handles to the robot's motors and sensors."""
         self.physics_controller = physics_controller
         self.robot = robot
+        if getattr(robot, "hardware_sysid", False):
+            return  # Dedicated inspection has no chassis or grabber and never runs the plant.
 
         modules = robot.swerve.getModules()
         self.module_sims = tuple(
@@ -445,6 +447,8 @@ class PhysicsEngine:
 
     def update_sim(self, now: float, tm_diff: float) -> None:
         """Step chassis, arm, and grabber physics for tm_diff seconds."""
+        if getattr(self.robot, "hardware_sysid", False):
+            return
         enabled = wpilib.DriverStation.isEnabled()
 
         # Mirror grabber duty to encoder RPM; zero it while disabled.

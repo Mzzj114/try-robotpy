@@ -25,7 +25,7 @@ def covered(speeds: list[float], target: float) -> bool:
     return longest >= 6
 
 
-def samples(data: bytes, joint: str) -> dict[int, dict]:
+def samples(data: bytes, joint: str, *, hardware: bool = False) -> dict[int, dict]:
     # The analyzer inventory omits integer IDs and boolean health flags.
     entries = {}
     rows = {}
@@ -49,20 +49,29 @@ def samples(data: bytes, joint: str) -> dict[int, dict]:
                          "boolean": record.getBoolean, "int64": record.getInteger}[kind]()
             require(kind != "double" or math.isfinite(row[name]), "nonfinite sample")
     fields = {name for name, _ in entries.values()} - {f"sysid-test-state-{joint}"}
-    require(len(entries) == 43 and len(fields) == 42 and rows, "missing or duplicate channels")
+    require(len(entries) == 43 + hardware and len(fields) == 42 + hardware and rows,
+            "missing or duplicate channels")
     previous = None
     for t, row in rows.items():
         require(fields <= row.keys() and row["state"] == row["label"], "partial stream")
         if previous is not None:
-            require(t - previous == 20000, "lost timestamp")
+            require((10000 <= t-previous <= 30000) if hardware else t-previous == 20000,
+                    "lost timestamp")
             if row["leg-id"]:
                 require(row["sensor-time"] > rows[previous]["sensor-time"], "stale sensor")
         previous = t
-        if row["leg-id"]:
+        if hardware:
+            for motor in ("shoulder", "elbow"):
+                for field in ("speed", "accel"):
+                    row[f"peak-{field}-{motor}"] = row[f"estimated-{field}-{motor}"]
+            check_sample(row, joint, t)
+        elif row["leg-id"]:
             check_sample(row, joint, t)
         else:
             require(row["state"] == "none" and not row["applied-shoulder"]
                     and not row["applied-elbow"], "powered idle")
+    if hardware:
+        return rows  # Hardware closure is a separate, digest-bound manifest.
     final = rows[last_t]
     require(not final["enabled"] and final["phase"] == "suppressed"
             and state == "none", "missing disable")

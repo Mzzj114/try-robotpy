@@ -1,6 +1,6 @@
 # Dedicated arm SysId on the robot
 
-**Proposed · 2026-12-25 · Team 8326 · branch `arm-trajectory-design` at `1a2c75f`**
+**Approved with SmartDashboard setup · 2026-12-25 · Team 8326 · `arm-trajectory-design`**
 
 ## Purpose and scope
 
@@ -102,11 +102,11 @@ Never zero out observed drift. If the mechanism cannot remain at home, stop
 and secure it under energy isolation before revisiting the setup. This
 observation does not establish behavior away from home or with power lost.
 
-| Driver Xbox, existing port | Action in dedicated mode |
+| Control | Action in dedicated mode |
 |---|---|
-| Disabled, D-pad left / right | Select elbow / shoulder; show which joint to restrain. |
-| Disabled, hold Back + Start for 2 s | Confirm physical home and fixture after operator/spotter check. Establish relative references and verify readback. |
-| Enabled Teleop, fresh Start press | Arm after releasing all buttons and passing checks. No sweep starts. |
+| Disabled, SmartDashboard Select Elbow / Select Shoulder | Select the moving joint and show which joint to restrain. |
+| Disabled, SmartDashboard Confirm Home and Restraint | Confirm physical home and fixture after operator/spotter check. Establish relative references and verify readback. |
+| Enabled Teleop, SmartDashboard Start Arm Characterization | Arm after releasing all Xbox controls and passing checks. No sweep starts. |
 | Hold right / left bumper | Increasing / decreasing outbound sweep respectively. |
 | Hold D-pad up | Deliberate return home when allowed. |
 | B | Latch abort. Brake and hold only while feedback, margin and power permit. |
@@ -157,14 +157,15 @@ Driver Station disable or emergency stop.
 
 ## What the operator sees
 
-Add a read-only `Arm SysId` tab to `elastic-layout.json`. Publish status
+Add an `Arm SysId` tab with four momentary setup commands and read-only status to `elastic-layout.json`. Publish status
 under `Arm SysId/` at 10 Hz; act on faults in the control loop. Include
 heartbeat, mode, selected joint, required lock, manual confirmations,
 authorization blockers, allowed next action, log path and recording health.
 Show both angles, velocities, **estimated** acceleration, drift, remaining
 stopping margin, measured voltage, current, sample age, maximum observed
 values and the latched reason. Make a disconnected or stale display clear
-in the checklist. Dashboard writes have no control authority.
+in the checklist. Only the four commands accept dashboard requests. Never
+accept a sweep, return, fault reset or parameter change from the dashboard.
 
 ```text
 ARM SYSID   | INSPECTION — OUTPUT INHIBITED | ELBOW
