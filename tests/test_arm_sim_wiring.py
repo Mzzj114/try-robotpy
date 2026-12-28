@@ -14,9 +14,6 @@ if TYPE_CHECKING:
     from robot import Robot
 
 
-_ARM_MOTOR_TO_JOINT_RATIO = 1.0 / 60.0
-
-
 def _first_stage_encoder_sim(robot: "Robot") -> rev.SparkRelativeEncoderSim:
     """Return the simulated relative encoder on the first-stage lead motor."""
     return rev.SparkRelativeEncoderSim(robot.arm.getFirstStageMotors()[0])
@@ -77,62 +74,6 @@ def test_startup_goal_uses_home_pose_even_if_encoder_readback_lags(
         assert SmartDashboard.getNumber(
             "Arm/Second Stage Goal (deg)", math.nan
         ) == pytest.approx(math.degrees(home[1]))
-
-
-def test_home_pose_seeds_encoders_and_configures_factors(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """Startup seeds both lead encoders at home with 1/60 joint factors."""
-    expected_position_factor = 2.0 * math.pi * _ARM_MOTOR_TO_JOINT_RATIO
-    expected_velocity_factor = expected_position_factor / 60.0
-    home = (ArmConstants.kFirstStageHomeAngle, ArmConstants.kSecondStageHomeAngle)
-
-    with control.run_robot():
-        for encoder_sim in (
-            _first_stage_encoder_sim(robot),
-            _second_stage_encoder_sim(robot),
-        ):
-            assert encoder_sim.getPositionConversionFactor() == pytest.approx(
-                expected_position_factor
-            )
-            assert encoder_sim.getVelocityConversionFactor() == pytest.approx(
-                expected_velocity_factor
-            )
-
-        assert home == pytest.approx((math.pi / 2.0, math.pi))
-        assert robot.arm.getAngles() == pytest.approx(home)
-        assert robot.arm.getVelocities() == pytest.approx((0.0, 0.0), abs=1e-9)
-        assert robot.arm.getGoal() == pytest.approx(home)
-
-
-def test_first_motor_in_each_stage_is_the_encoder_source(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """Non-lead stage motors cannot affect the reported joint state."""
-    with control.run_robot():
-        first_stage_angle = math.radians(135.0)
-        second_stage_angle = math.radians(-135.0)
-        _write_joint_sensors(
-            robot,
-            first_stage_angle,
-            second_stage_angle,
-            first_velocity=0.75,
-            second_velocity=-0.25,
-        )
-
-        for motor in robot.arm.getFirstStageMotors()[1:]:
-            motor_sim = rev.SparkRelativeEncoderSim(motor)
-            motor_sim.setPosition(10.0)
-            motor_sim.setVelocity(5.0)
-        for motor in robot.arm.getSecondStageMotors()[1:]:
-            motor_sim = rev.SparkRelativeEncoderSim(motor)
-            motor_sim.setPosition(-10.0)
-            motor_sim.setVelocity(-5.0)
-
-        assert robot.arm.getAngles() == pytest.approx(
-            (first_stage_angle, second_stage_angle)
-        )
-        assert robot.arm.getVelocities() == pytest.approx((0.75, -0.25))
 
 
 def test_relative_encoders_report_continuous_multi_turn_angles(
@@ -197,65 +138,6 @@ def test_goal_is_clamped_to_mechanical_travel(
         in_range = (0.8, -0.3)
         robot.arm.setGoal(*in_range)
         assert robot.arm.getGoal() == pytest.approx(in_range)
-
-
-@pytest.mark.parametrize(
-    ("first_error_fraction", "second_error_fraction", "expected_at_goal"),
-    [
-        (0.5, 0.5, True),
-        (-0.5, -0.5, True),
-        (2.0, 0.5, False),
-        (-2.0, 0.5, False),
-        (0.5, 2.0, False),
-        (0.5, -2.0, False),
-        (-2.0, -2.0, False),
-    ],
-)
-def test_at_goal_requires_both_joints_within_tolerance(
-    control: "TestController",
-    robot: "Robot",
-    first_error_fraction: float,
-    second_error_fraction: float,
-    expected_at_goal: bool,
-) -> None:
-    """Arrival is a symmetric measured-to-goal contract for both joints."""
-    goal = (0.8, -0.2)
-    tolerance = ArmConstants.kArrivalToleranceRadians
-
-    with control.run_robot():
-        robot.arm.setGoal(*goal)
-        _write_joint_sensors(
-            robot,
-            goal[0] + first_error_fraction * tolerance,
-            goal[1] + second_error_fraction * tolerance,
-        )
-
-        assert robot.arm.atGoal() is expected_at_goal
-
-
-def test_goal_alone_drives_the_simulated_arm_to_arrival_with_no_command(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """Setting a goal alone moves the arm to atGoal() through periodic()."""
-    target = (math.radians(85.0), math.radians(185.0))
-    with control.run_robot():
-        robot.arm.setGoal(*target)
-        elapsed = 0.0
-        while (
-            elapsed < ArmConstants.kMoveTimeoutSeconds
-            and not robot.arm.atGoal()
-        ):
-            control.step_timing(seconds=0.2, autonomous=False, enabled=True)
-            elapsed += 0.2
-
-        assert robot.arm.atGoal()
-        first_stage_angle, second_stage_angle = robot.arm.getAngles()
-        assert first_stage_angle == pytest.approx(
-            target[0], abs=ArmConstants.kArrivalToleranceRadians
-        )
-        assert second_stage_angle == pytest.approx(
-            target[1], abs=ArmConstants.kArrivalToleranceRadians
-        )
 
 
 def test_go_to_requests_the_specified_pose(

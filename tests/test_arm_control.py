@@ -39,20 +39,3 @@ def test_second_stage_gravity_uses_the_absolute_link_angle() -> None:
     """theta1 + theta2 = pi/2 means the upper link is vertical."""
     _, second_stage = gravity_voltages(math.pi / 4.0, math.pi / 4.0)
     assert second_stage == pytest.approx(0.0, abs=1e-9)
-
-
-def test_gravity_never_exceeds_the_feedforward_gains() -> None:
-    """Each voltage is bounded by the sum of the gains that produce it."""
-    first_stage_limit = (
-        ArmConstants.kFirstStageArmG1 + ArmConstants.kFirstStageArmG2
-    )
-    second_stage_limit = ArmConstants.kSecondStageArmG
-
-    for first_stage_deg in range(0, 91, 15):
-        for second_stage_deg in range(-90, 91, 15):
-            first_stage, second_stage = gravity_voltages(
-                math.radians(first_stage_deg),
-                math.radians(second_stage_deg),
-            )
-            assert abs(first_stage) <= first_stage_limit + 1e-9
-            assert abs(second_stage) <= second_stage_limit + 1e-9

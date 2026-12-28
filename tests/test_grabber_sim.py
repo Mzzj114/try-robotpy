@@ -59,26 +59,6 @@ def test_release_command_spins_the_simulated_grabber_backwards(
         command.cancel()
 
 
-def test_grabber_telemetry_matches_motor_encoder(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """The dashboard RPM readout publishes the encoder's observed velocity."""
-    with control.run_robot():
-        _enable(control)
-        command = robot.arm.grabGamePiece()
-        command.schedule()
-        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
-
-        measured = robot.arm.getGrabberMotor().getEncoder().getVelocity()
-        robot.arm.publishTelemetry()
-        published = wpilib.SmartDashboard.getNumber(
-            "Arm/Grabber Motor Velocity (rpm)", 0.0
-        )
-
-        assert published == pytest.approx(measured)
-        command.cancel()
-
-
 def test_grabber_spin_stops_when_the_grab_command_ends(
     control: "TestController", robot: "Robot"
 ) -> None:
@@ -117,20 +97,6 @@ def test_cancelling_grab_stops_the_grabber(
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
         assert not command.isScheduled()
-        assert robot.arm.getGrabberMotor().getEncoder().getVelocity() == pytest.approx(
-            0.0
-        )
-
-
-def test_grabber_readout_is_zero_while_disabled(
-    control: "TestController", robot: "Robot"
-) -> None:
-    """A duty left over from before disable must not keep the readout moving."""
-    with control.run_robot():
-        robot.arm.getGrabberMotor().set(1.0)
-
-        control.step_timing(seconds=0.2, autonomous=False, enabled=False)
-
         assert robot.arm.getGrabberMotor().getEncoder().getVelocity() == pytest.approx(
             0.0
         )

@@ -94,7 +94,7 @@ Dashboard telemetry runs slower than control through `addPeriodic`. `SwerveDrive
 Run `python -m robotpy test` before committing. The suite has three kinds of tests:
 
 - Pure-Python math and constant checks that never touch the HAL (`test_constants.py`, `test_arm_control.py`, `test_arm_model.py`).
-- pyfrc smoke and wiring checks (`test_basic.py`, `test_sysid.py`).
+- pyfrc smoke and wiring checks (`test_basic.py`).
 - Full simulation tests backed by `physics.py` (`test_swerve_sim.py`, `test_arm_sim_wiring.py`, `test_arm_tuning.py`, `test_grabber_sim.py`).
 
 To smoke-test without a window, run `python -m robotpy sim --nogui` for 10 to 20 seconds and check that init completes and the scheduler stays alive.

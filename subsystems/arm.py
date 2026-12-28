@@ -68,8 +68,14 @@ class Arm(commands2.Subsystem):
 
     def __init__(self) -> None:
         super().__init__()
-        self._first_stage_arm_motors: list[rev.SparkMax] = []
-        self._second_stage_arm_motors: list[rev.SparkMax] = []
+        self._first_stage_arm_motors: tuple[rev.SparkMax, ...] = tuple(
+            rev.SparkMax(can_id, rev.SparkLowLevel.MotorType.kBrushless)
+            for can_id in ArmConstants.kFirstStageMotorIDs
+        )
+        self._second_stage_arm_motors: tuple[rev.SparkMax, ...] = tuple(
+            rev.SparkMax(can_id, rev.SparkLowLevel.MotorType.kBrushless)
+            for can_id in ArmConstants.kSecondStageMotorIDs
+        )
         self._grabbermotor: rev.SparkMax = rev.SparkMax(ArmConstants.kGrabberCanID, rev.SparkLowLevel.MotorType.kBrushless)
 
         grabberConfig = rev.SparkBaseConfig()
@@ -78,12 +84,7 @@ class Arm(commands2.Subsystem):
         self._grabbermotor.configure(grabberConfig, 
                                      rev.ResetMode.kResetSafeParameters, rev.PersistMode.kNoPersistParameters,)
 
-        for canID in ArmConstants.kFirstStageMotorIDs:
-            self._first_stage_arm_motors.append(
-                rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless)
-            )
-
-            # configuration
+        for motor in self._first_stage_arm_motors:
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
             arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kCoast)
@@ -94,7 +95,7 @@ class Arm(commands2.Subsystem):
             arm_config.encoder.velocityConversionFactor(
                 ArmConstants.kFirstStageEncoderVelocityFactor
             )
-            self._first_stage_arm_motors[-1].configure(
+            motor.configure(
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
                 rev.PersistMode.kNoPersistParameters,
@@ -105,12 +106,7 @@ class Arm(commands2.Subsystem):
             ArmConstants.kFirstStageHomeAngle
         )
 
-        for canID in ArmConstants.kSecondStageMotorIDs:
-            self._second_stage_arm_motors.append(
-                rev.SparkMax(canID, rev.SparkLowLevel.MotorType.kBrushless)
-            )
-
-            # configuration
+        for motor in self._second_stage_arm_motors:
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
             arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kCoast)
@@ -122,7 +118,7 @@ class Arm(commands2.Subsystem):
             arm_config.encoder.velocityConversionFactor(
                 ArmConstants.kSecondStageEncoderVelocityFactor
             )
-            self._second_stage_arm_motors[-1].configure(
+            motor.configure(
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
                 rev.PersistMode.kNoPersistParameters,
@@ -603,11 +599,11 @@ class Arm(commands2.Subsystem):
         )
         return first_stage_velocity, second_stage_velocity
 
-    def getFirstStageMotors(self) -> list[rev.SparkMax]:
+    def getFirstStageMotors(self) -> tuple[rev.SparkMax, ...]:
         """Return the first stage Spark MAX controllers (simulation access)."""
         return self._first_stage_arm_motors
 
-    def getSecondStageMotors(self) -> list[rev.SparkMax]:
+    def getSecondStageMotors(self) -> tuple[rev.SparkMax, ...]:
         """Return the second stage Spark MAX controllers (simulation access)."""
         return self._second_stage_arm_motors
 

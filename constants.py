@@ -52,7 +52,7 @@ class DriveConstants:
     kDriveDeadband = 0.09
 
 class ArmConstants:
-    kFirstStageMotorIDs = [4, 5, 6]
+    kFirstStageMotorIDs = (4, 5, 6)
     kFirstStageGearRatio = 1/60
     kGrabberGearRatio= 7/24
 
@@ -75,7 +75,7 @@ class ArmConstants:
     kFirstStageArmG1 = 0.454508
     kFirstStageArmG2 = 0.085490
 
-    kSecondStageMotorIDs = [7, 8, 9]
+    kSecondStageMotorIDs = (7, 8)
     kSecondStageGearRatio = 1/60
 
     # Motor rotations -> joint radians; motor RPM -> joint rad/s.
