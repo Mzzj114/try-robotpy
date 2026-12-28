@@ -138,6 +138,50 @@ def test_drive_robot_relative_points_every_wheel_forward(
             assert commanded.speed == pytest.approx(1.0)
 
 
+def test_drive_robot_relative_points_every_wheel_at_angle(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """A 30 degree chassis command points every wheel the same direction."""
+    with control.run_robot():
+        modules = robot.swerve.getModules()
+        for module in modules:
+            _point_module_forward(module, control)
+        angle = math.radians(30.0)
+        robot.swerve.driveRobotRelative(
+            ChassisSpeeds(math.cos(angle), math.sin(angle), 0.0)
+        )
+
+        for module in modules:
+            commanded = module.getCommandedState()
+            assert commanded.angle.degrees() == pytest.approx(30.0, abs=1e-6)
+            # Wheels start forward, so cosine compensation scales the command
+            # until steering reaches 30 degrees.
+            assert commanded.speed == pytest.approx(math.cos(angle))
+
+
+def test_field_relative_drive_uses_gyro_heading(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """Field-forward at +90 degrees heading must command robot-right."""
+    with control.run_robot():
+        gyro_sim = wpilib.simulation.SimDeviceSim(
+            "navX-Sensor", robot.swerve.getGyro().getPort()
+        )
+        # NavX yaw is CW-positive, so -90 yaw is a +90 degree CCW heading.
+        gyro_sim.getDouble("Yaw").set(-90.0)
+        control.step_timing(seconds=0.5, autonomous=False, enabled=False)
+        assert robot.swerve.getRotation2d().degrees() == pytest.approx(
+            90.0, abs=0.1
+        )
+
+        robot.swerve.drive(1.0, 0.0, 0.25, field_relative=True)
+
+        speeds = robot.swerve.getDesiredChassisSpeeds()
+        assert speeds.vx == pytest.approx(0.0, abs=1e-9)
+        assert speeds.vy == pytest.approx(-1.0, abs=1e-9)
+        assert speeds.omega == pytest.approx(0.25, abs=1e-9)
+
+
 def test_drive_robot_relative_caps_every_wheel_to_max_speed(
     control: "TestController", robot: "Robot"
 ) -> None:
