@@ -62,16 +62,18 @@ class ArmConstants:
     kFirstStageHomeAngle = math.pi / 2.0
     kSecondStageHomeAngle = math.pi
 
-    # TODO: tune all gains below with the real robot or make realistic assumptions with sim
-    
-    kFirstStageArmP = 3.0
+    # From docs/arm/trajectory-results.md: simulated plant truth (kS, kV, kA)
+    # and negative-feedback kp = 1 V/rad used in the capture runs. The report
+    # calls both identifications inconclusive. Shoulder gravity is kG_folded
+    # (0.369018) and assumes kG2 = kG_elbow (0.085490), so kG1 = 0.454508.
+    kFirstStageArmP = 1.0
     kFirstStageArmI = 0.0
     kFirstStageArmD = 0.0
 
-    kFirstStageArmS = 0.5
-    kFirstStageArmV = 2.0
-    kFirstStageArmG1 = 0.3
-    kFirstStageArmG2 = 0.3
+    kFirstStageArmS = 0.0
+    kFirstStageArmV = 1.024786
+    kFirstStageArmG1 = 0.454508
+    kFirstStageArmG2 = 0.085490
 
     kSecondStageMotorIDs = [7, 8, 9]
     kSecondStageGearRatio = 1/60
@@ -82,13 +84,13 @@ class ArmConstants:
     kSecondStageEncoderPositionFactor = 2.0 * math.pi * kSecondStageGearRatio
     kSecondStageEncoderVelocityFactor = kSecondStageEncoderPositionFactor / 60.0
     
-    kSecondStageArmP = 3.0
+    kSecondStageArmP = 1.0
     kSecondStageArmI = 0.0
     kSecondStageArmD = 0.0
 
-    kSecondStageArmS = 0.5
-    kSecondStageArmV = 2.0
-    kSecondStageArmG = 0.3
+    kSecondStageArmS = 0.0
+    kSecondStageArmV = 1.024786
+    kSecondStageArmG = 0.085490
 
 
     kGrabberCanID = 10
