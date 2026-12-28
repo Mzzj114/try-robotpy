@@ -6,10 +6,8 @@ from subsystems.swerve_drive import SwerveDrive
 from commands.align_to_pose import AlignToPose
 
 def getArmAuto(arm: Arm, swerve: SwerveDrive) -> PathPlannerAuto:
-    # Named commands for the PathPlanner autos. PathPlanner resolves these
-    # while it parses the .auto file, which happens inside PathPlannerAuto's
-    # constructor, so they must be registered before the auto is loaded.
-    # An unregistered name is only a warning, so the auto silently skips it.
+    # Register named commands before constructing PathPlannerAuto, which
+    # parses the .auto file in __init__ and silently skips unknown names.
     NamedCommands.registerCommand("ExtendArm", arm.extendArm())
     NamedCommands.registerCommand("RetractArm", arm.retractArm())
     NamedCommands.registerCommand("Grab", arm.grabGamePiece())

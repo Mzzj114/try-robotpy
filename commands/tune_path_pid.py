@@ -1,18 +1,8 @@
-"""Live PathPlanner path-following PID tuning commands.
+"""Live PathPlanner translation/rotation PID tuning commands.
 
-Each command follows one path from ``deploy/pathplanner/paths`` and exposes
-only the gains it is meant to tune on SmartDashboard. Edits are pushed to the
-same ``PPHolonomicDriveController`` instance that AutoBuilder uses, so the
-values carry over to autonomous routines for the rest of the session.
-
-Workflow (one axis at a time):
-
-1. Schedule the tuning command and watch the robot follow the path.
-2. Drive the robot back to the path start, edit the gains on the dashboard,
-   and schedule the command again.
-
-The tuned values still need to be copied into ``constants.AutoConstants`` to
-survive a robot restart.
+Each command follows a path in `deploy/pathplanner/paths` and pushes SmartDashboard
+edits straight into AutoBuilder's `PPHolonomicDriveController`. Copy final gains
+into `AutoConstants` to persist them across restarts.
 """
 
 import math
@@ -60,8 +50,7 @@ class _TunePathPID(commands2.Command):
         wpilib.SmartDashboard.putNumber(self._key_i, self._kI)
         wpilib.SmartDashboard.putNumber(self._key_d, self._kD)
 
-        # Follow with the same controller AutoBuilder uses, but never flip the
-        # path: tuning always starts from the path's blue-origin (0, 0).
+        # Never flip tuning paths so runs always start at blue-origin (0, 0).
         self._follow = FollowPathCommand(
             PathPlannerPath.fromPathFile(self._PATH_NAME),
             swerve.getPose,

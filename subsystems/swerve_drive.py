@@ -1,11 +1,7 @@
-"""Swerve drivetrain subsystem for an MK4i NEO Vortex chassis.
-
-Uses four SwerveModule instances, wpimath SwerveDrive4Kinematics /
-SwerveDrive4PoseEstimator, a NavX gyro for field-oriented control, and three
-Limelight cameras providing MegaTag2 vision measurements.
+"""MK4i swerve drivetrain with NavX odometry, Limelight MegaTag2, and PathPlanner.
 
 References:
-- WPILib swerve pose estimation: https://docs.wpilib.org/en/stable/docs/software/kinematics-and-odometry/swerve-drive-pose-estimator.html
+- WPILib pose estimator: https://docs.wpilib.org/en/stable/docs/software/kinematics-and-odometry/swerve-drive-pose-estimator.html
 - Limelight MegaTag2: https://docs.limelightvision.io/docs/docs-limelight/pipeline-apriltag/apriltag-robot-localization-megatag2
 - NavX Python API: https://robotpy.readthedocs.io/projects/navx/en/stable/api.html
 """
@@ -125,10 +121,7 @@ class SwerveDrive(commands2.Subsystem):
 
         self._desired_chassis_speeds = ChassisSpeeds()
 
-        # PathPlanner integration. RobotConfig reads the GUI project settings
-        # in deploy/pathplanner/settings.json (mass, module positions, wheel
-        # radius, gearing), so the GUI must stay the source of truth for the
-        # robot geometry.
+        # RobotConfig loads geometry from deploy/pathplanner/settings.json.
         self._robot_config = RobotConfig.fromGUISettings()
         self._path_controller = PPHolonomicDriveController(
             PIDConstants(
@@ -237,9 +230,7 @@ class SwerveDrive(commands2.Subsystem):
         )
 
         for index, camera in enumerate(self._limelights):
-            # MegaTag2 needs the current yaw before it computes a pose. The
-            # angular rates are optional, so they stay at zero (as in the
-            # Limelight documentation example).
+            # MegaTag2 requires current yaw each frame; angular rates stay 0.
             camera.set_robot_orientation(yaw_degrees)
 
             _heartbeat, connected = camera.update_status()
@@ -358,11 +349,7 @@ class SwerveDrive(commands2.Subsystem):
     def getPathTranslationPID(
         self,
     ) -> tuple[PIDController, PIDController]:
-        """Return the field-relative X/Y PID controllers for path translation.
-
-        PathPlanner's PPHolonomicDriveController has no public gain setters, so
-        live tuning writes directly to its underlying WPILib controllers.
-        """
+        """Return PathPlanner's internal X/Y PID controllers for live tuning."""
         return (
             self._path_controller._xController,
             self._path_controller._yController,
@@ -380,11 +367,7 @@ class SwerveDrive(commands2.Subsystem):
         SwerveModulePosition,
         SwerveModulePosition,
     ]:
-        """Return the four module positions as a fixed-size tuple.
-
-        WPILib's SwerveDrive4PoseEstimator signatures require exactly four
-        positions, so the unpacking guarantees a concrete 4-tuple type.
-        """
+        """Return the four module positions as a 4-tuple for SwerveDrive4PoseEstimator."""
         front_left, front_right, rear_left, rear_right = self._modules
         return (
             front_left.getPosition(),
@@ -457,22 +440,13 @@ class SwerveDrive(commands2.Subsystem):
         return chassis_speeds
 
     def getRobotRelativeSpeeds(self) -> ChassisSpeeds:
-        """Return the measured robot-relative chassis speeds.
-
-        PathPlanner uses measured (not commanded) speeds for path-following
-        feedback. The four module states are converted back through swerve
-        kinematics to recover the chassis velocity.
-        """
+        """Return measured robot-relative chassis speeds for PathPlanner feedback."""
         return DriveConstants.kDriveKinematics.toChassisSpeeds(
             self.getModuleStates()
         )
 
     def setSteeringVoltageForSysId(self, voltage: float) -> None:
-        """Apply one open-loop steering voltage with the drive wheels stopped.
-
-        All four azimuth motors receive the same voltage so one log entry per
-        module is enough for the analyzer.
-        """
+        """Command one open-loop steering voltage across all four modules with drive at 0 V."""
         # Keep telemetry/physics from acting on a stale teleop command.
         self._desired_chassis_speeds = ChassisSpeeds()
         for module in self._modules:
@@ -494,11 +468,7 @@ class SwerveDrive(commands2.Subsystem):
         )
 
     def logSteeringSysId(self, log: SysIdRoutineLog) -> None:
-        """Log each steering module's voltage, angle, and speed for SysId.
-
-        Angular units are rotations and rotations per second, so the analyzer
-        can convert to radians (or the gains can be divided by 2*pi).
-        """
+        """Log each module's steering voltage (V), angle (rot), and velocity (rot/s)."""
         for name, module in zip(
             self._sysid_module_names, self._modules
         ):

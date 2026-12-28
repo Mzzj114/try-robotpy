@@ -1,14 +1,8 @@
-"""NetworkTables interface to a Limelight running MegaTag2 localization.
+"""NetworkTables client for a Limelight running MegaTag2.
 
-Limelight is a NetworkTables 4 client, so its data is published under a table
-named after the camera (the "NetworkTables Name" in the web UI). No vendor
-library is required; this module reads the documented NT keys directly.
-
-MegaTag2 needs the robot's field-relative yaw every frame. Publish it with
-``set_robot_orientation`` before reading ``botpose_orb``. ``botpose_orb`` is
-the pose in the loaded .fmap's coordinate system. The ``*_wpiblue`` variant
-applies the standard FRC blue-origin transform and is only valid for the
-standard FRC field map, not for a custom .fmap.
+Call `set_robot_orientation()` every frame before reading `botpose_orb`.
+Reads `botpose_orb` in the loaded `.fmap` frame; do not use `*_wpiblue` with a
+custom field map.
 
 References:
 - MegaTag2: https://docs.limelightvision.io/docs/docs-limelight/pipeline-apriltag/apriltag-robot-localization-megatag2
@@ -64,9 +58,7 @@ class Limelight:
         self.ip = ip
 
         table = ntcore.NetworkTableInstance.getDefault().getTable(table_name)
-        # botpose_orb is the pose in the uploaded .fmap's coordinate system.
-        # Do not use botpose_orb_wpiblue with a custom .fmap: it rewrites the
-        # pose using the standard FRC field/alliance dimensions.
+        # Use botpose_orb (loaded .fmap frame), not botpose_orb_wpiblue.
         self._pose_entry = table.getEntry("botpose_orb")
         self._orientation_entry = table.getEntry("robot_orientation_set")
         self._heartbeat_entry = table.getEntry("hb")
@@ -84,12 +76,9 @@ class Limelight:
         roll_degrees: float = 0.0,
         roll_rate_dps: float = 0.0,
     ) -> None:
-        """Publish the robot orientation MegaTag2 uses for this frame.
+        """Publish [yaw, yawRate, pitch, pitchRate, roll, rollRate] in deg and deg/s.
 
-        The array is ``[yaw, yawRate, pitch, pitchRate, roll, rollRate]`` in
-        degrees and degrees per second. MegaTag2 is CCW-positive. Yaw 0 must
-        point along the loaded .fmap's +x axis (the red alliance wall for a
-        standard FRC field map).
+        Yaw is CCW-positive with 0 deg along the loaded .fmap +X axis.
         """
         self._orientation_entry.setDoubleArray(
             [
@@ -103,11 +92,7 @@ class Limelight:
         )
 
     def get_megatag2_estimate(self) -> Optional[MegaTag2Estimate]:
-        """Return the latest MegaTag2 measurement, or None if unavailable.
-
-        ``source_time_us`` identifies the frame. Callers should use it to add
-        each published frame to the pose estimator only once.
-        """
+        """Return the latest MegaTag2 pose, or None. Deduplicate by `source_time_us`."""
         # Read the value and its timestamp atomically so the pose cannot be
         # paired with a newer frame's timestamp.
         value = self._pose_entry.getValue()
@@ -147,11 +132,7 @@ class Limelight:
         )
 
     def update_status(self) -> tuple[float, bool]:
-        """Refresh the heartbeat and report whether the camera is alive.
-
-        The heartbeat increments once per processed frame, so a changing value
-        proves the camera is alive. Returns ``(heartbeat, connected)``.
-        """
+        """Return (heartbeat, connected). Connected is True if `hb` changed within 2 s."""
         heartbeat = self._heartbeat_entry.getDouble(0.0)
         if heartbeat != self._heartbeat:
             self._heartbeat = heartbeat

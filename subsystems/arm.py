@@ -1,31 +1,14 @@
-"""Two-stage arm (shoulder + elbow) using Level 1 control.
+"""Two-stage arm (shoulder + elbow) with roboRIO profiled PID and two-link gravity FF.
 
-Control structure per joint, from docs/arm-control.md section 4:
-
+Control law per joint (see docs/arm/arm-control.md section 4):
     V = kS*sign(qdot) + kV*qdot_setpoint + gravity(q) + PID(q_d - q)
-
-The feedforward predicts the torque the motion needs and the profiled PID
-corrects the residual. Each loop runs here on the roboRIO and outputs a
-voltage; the Spark MAX onboard controller is not used.
-
-The loop runs in `periodic()` at the scheduler rate, so it keeps running no
-matter which command owns the arm. Commands move the arm by calling
-`setGoal()`, and finish by waiting for `atGoal()`.
-
-The gravity term is the two-link model, so the shoulder feedforward depends
-on the elbow angle and vice versa:
-
     V1_gravity = kGa*cos(theta1) + kGb*cos(theta1 + theta2)
     V2_gravity = kG *cos(theta1 + theta2)
 
-Hardware angle convention: the first-stage absolute encoder reads theta1, but
-the mounted second-stage encoder reads the absolute angle of link 2 with
-respect to the robot base, phi2 = theta1 + theta2. `getAngles()` and
-`getVelocities()` subtract the first stage so the rest of the subsystem works
-in the relative elbow coordinate theta2 used by the model and Mechanism2d.
-
-`wpimath.controller.ArmFeedforward` can only express a single kG*cos(angle)
-term, so it is constructed with kG = 0 and the gravity voltage is added here.
+ArmFeedforward only handles one cos(angle) term, so it runs with kG = 0 and
+gravity_voltages() adds the coupled terms. Both joints read unwrapped radians
+from the first motor's Spark MAX relative encoder (1/60 gearbox), seeded at
+home (theta1 = 90 deg, theta2 = 180 deg) on startup.
 """
 
 import math
@@ -41,30 +24,48 @@ from constants import ArmConstants, ModuleConstants
 
 
 def gravity_voltages(
-    first_stage_angle: float, second_stage_angle: float
+    first_stage_angle: float,
+    second_stage_angle: float,
+    *,
+    first_stage_g1: float | None = None,
+    first_stage_g2: float | None = None,
+    second_stage_g: float | None = None,
 ) -> tuple[float, float]:
-    """Gravity feedforward voltage for both joints of the two-link arm.
+    """Return (first_stage, second_stage) gravity feedforward voltages in volts.
 
-    :param first_stage_angle: theta1 in radians, 0 = horizontal, CCW positive.
-    :param second_stage_angle: theta2 in radians relative to link 1, 0 means
-        the upper link is collinear with the lower link. This is the derived
-        joint angle, not the raw base-absolute second-stage encoder reading.
-    :return: (first stage, second stage) gravity feedforward voltages, in
-        volts. Sign matches a positive voltage raising the link.
+    Angles are in radians. theta1 is measured CCW from horizontal, and theta2
+    is relative to link 1 (0 is straight). Optional gain overrides default to
+    ArmConstants. Positive voltage raises the link.
     """
+    if first_stage_g1 is None:
+        first_stage_g1 = ArmConstants.kFirstStageArmG1
+    if first_stage_g2 is None:
+        first_stage_g2 = ArmConstants.kFirstStageArmG2
+    if second_stage_g is None:
+        second_stage_g = ArmConstants.kSecondStageArmG
+
     # The upper link's angle in the world frame is theta1 + theta2, which is
     # what both of its gravity terms depend on.
     absolute_angle = first_stage_angle + second_stage_angle
 
     first_stage = (
-        ArmConstants.kFirstStageArmG1 * math.cos(first_stage_angle)
-        + ArmConstants.kFirstStageArmG2 * math.cos(absolute_angle)
+        first_stage_g1 * math.cos(first_stage_angle)
+        + first_stage_g2 * math.cos(absolute_angle)
     )
-    second_stage = ArmConstants.kSecondStageArmG * math.cos(absolute_angle)
+    second_stage = second_stage_g * math.cos(absolute_angle)
     return first_stage, second_stage
 
 
 class Arm(commands2.Subsystem):
+    """Two-stage arm with live SmartDashboard goal/gain tuning."""
+
+    _KEY_FIRST_GOAL = "Arm/First Stage Goal (deg)"
+    _KEY_SECOND_GOAL = "Arm/Second Stage Goal (deg)"
+    _KEY_FIRST_PID_PREFIX = "PID/Arm First Stage"
+    _KEY_SECOND_PID_PREFIX = "PID/Arm Second Stage"
+    _KEY_FIRST_FF_PREFIX = "PID/Arm First Stage FF"
+    _KEY_SECOND_FF_PREFIX = "PID/Arm Second Stage FF"
+
     def __init__(self) -> None:
         super().__init__()
         self._first_stage_arm_motors: list[rev.SparkMax] = []
@@ -85,19 +86,24 @@ class Arm(commands2.Subsystem):
             # configuration
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
-            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
+            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kCoast)
             arm_config.smartCurrentLimit(ModuleConstants.kDriveCurrentLimit)
             arm_config.encoder.positionConversionFactor(
-                ArmConstants.kMotorPosistionConversionFactor
+                ArmConstants.kFirstStageEncoderPositionFactor
             )
             arm_config.encoder.velocityConversionFactor(
-                ArmConstants.kMotorPosistionConversionFactor
+                ArmConstants.kFirstStageEncoderVelocityFactor
             )
             self._first_stage_arm_motors[-1].configure(
                 arm_config,
                 rev.ResetMode.kResetSafeParameters,
                 rev.PersistMode.kNoPersistParameters,
             )
+
+        # Seed lead encoders at the assumed home pose for continuous tracking.
+        self._first_stage_arm_motors[0].getEncoder().setPosition(
+            ArmConstants.kFirstStageHomeAngle
+        )
 
         for canID in ArmConstants.kSecondStageMotorIDs:
             self._second_stage_arm_motors.append(
@@ -107,13 +113,14 @@ class Arm(commands2.Subsystem):
             # configuration
             arm_config = rev.SparkMaxConfig()
             arm_config.apply(rev.SparkBaseConfig.Presets.REV_Vortex())
-            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kBrake)
+            arm_config.setIdleMode(rev.SparkBaseConfig.IdleMode.kCoast)
+            arm_config.inverted(False)
             arm_config.smartCurrentLimit(ModuleConstants.kDriveCurrentLimit)
             arm_config.encoder.positionConversionFactor(
-                2.0 * math.pi * ArmConstants.kSecondStageGearRatio
+                ArmConstants.kSecondStageEncoderPositionFactor
             )
             arm_config.encoder.velocityConversionFactor(
-                2.0 * math.pi * ArmConstants.kSecondStageGearRatio
+                ArmConstants.kSecondStageEncoderVelocityFactor
             )
             self._second_stage_arm_motors[-1].configure(
                 arm_config,
@@ -121,26 +128,17 @@ class Arm(commands2.Subsystem):
                 rev.PersistMode.kNoPersistParameters,
             )
 
-        # The first-stage encoder measures theta1. The second-stage encoder is
-        # mounted to measure link 2's absolute angle in the robot base frame
-        # (theta1 + theta2), so getAngles()/getVelocities() subtract the first
-        # stage to expose the relative elbow angle theta2.
-        # We instantiate the absolute encoders as if they were primary encoders of 2 brushed motors;
-        # We do this becuase we don't have alternate encoder adapters.
-        # See https://docs.revrobotics.com/rev-crossover-products/sensors/tbe/v1/application-examples#brushed-motors
-        self._first_stage_encoder_motor = rev.SparkMax(
-            ArmConstants.kFirstStageAbsEncoderID,
-            rev.SparkLowLevel.MotorType.kBrushed,
+        self._second_stage_arm_motors[0].getEncoder().setPosition(
+            ArmConstants.kSecondStageHomeAngle
         )
-        self._first_stage_absolute_encoder = self._first_stage_encoder_motor.getEncoder()
-        self._second_stage_encoder_motor = rev.SparkMax(
-            ArmConstants.kSecondStageAbsEncoderID,
-            rev.SparkLowLevel.MotorType.kBrushed,
-        )
-        self._second_stage_absolute_encoder = self._second_stage_encoder_motor.getEncoder()
 
-        # Controllers. Both joints share the same motion profile limits; give
-        # the elbow its own constraints if it turns out slower in practice.
+        # Use home constants rather than reading back immediately; Spark MAX
+        # status frames may not reflect setPosition() yet.
+        home_angles = (
+            ArmConstants.kFirstStageHomeAngle,
+            ArmConstants.kSecondStageHomeAngle,
+        )
+
         constraints = TrapezoidProfileRadians.Constraints(
             ArmConstants.kMaxAngularSpeed,
             ArmConstants.kModuleMaxAngularAcceleration,
@@ -159,8 +157,7 @@ class Arm(commands2.Subsystem):
             constraints,
         )
 
-        # kG is zero: the two-link gravity model above replaces the single
-        # kG*cos(angle) term that ArmFeedforward would use. kS and kV stay.
+        # kG stays 0 here because gravity_voltages() handles the two-link model.
         self._first_stage_feedforward = ArmFeedforward(
             ArmConstants.kFirstStageArmS,
             0.0,
@@ -172,24 +169,20 @@ class Arm(commands2.Subsystem):
             ArmConstants.kSecondStageArmV,
         )
 
-        # Arrival tolerance used by atGoal() and the per-joint telemetry.
-        # The profile controllers are also configured with it for their own
-        # atGoal() status displays.
+        self._first_stage_gravity_g1 = ArmConstants.kFirstStageArmG1
+        self._first_stage_gravity_g2 = ArmConstants.kFirstStageArmG2
+        self._second_stage_gravity_g = ArmConstants.kSecondStageArmG
+
         self._first_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
         self._second_stage_pid.setTolerance(ArmConstants.kArrivalToleranceRadians)
 
-        # Start the profiles where the arm actually is, so the first command
-        # does not try to run a profile from a stale zero.
-        self._first_stage_pid.reset(self.getAngles()[0])
-        self._second_stage_pid.reset(self.getAngles()[1])
+        self._first_stage_pid.reset(home_angles[0])
+        self._second_stage_pid.reset(home_angles[1])
 
         # self._second_stage_pid.enableContinuousInput(0, 2 * math.pi)
 
-        # Where the arm is trying to be. Seeded from the measured pose so the
-        # first control tick holds the arm instead of driving to a stale zero.
-        self._goal: tuple[float, float] = self.getAngles()
+        self._goal: tuple[float, float] = home_angles
 
-        # Last commanded values, kept for dashboard tuning.
         self._first_stage_last_pid = 0.0
         self._first_stage_last_ff = 0.0
         self._first_stage_last_voltage = 0.0
@@ -197,13 +190,56 @@ class Arm(commands2.Subsystem):
         self._second_stage_last_ff = 0.0
         self._second_stage_last_voltage = 0.0
 
-        # Mechanism2d: green is where the arm is, red is where the profiles
-        # want it. A child ligament's angle is measured relative to its parent,
-        # which matches theta2. getAngles() has already converted the
-        # base-absolute second-stage encoder reading into that relative elbow
-        # angle, so the drawn second-stage angle needs no further conversion.
-        # Dimensions are in meters.
-        first_stage_angle, second_stage_angle = self.getAngles()
+        # Publish initial goals (deg) and gains; updateDashboardTuning() polls edits at 10 Hz.
+        first_goal_deg = math.degrees(self._goal[0])
+        second_goal_deg = math.degrees(self._goal[1])
+        wpilib.SmartDashboard.putNumber(self._KEY_FIRST_GOAL, first_goal_deg)
+        wpilib.SmartDashboard.putNumber(self._KEY_SECOND_GOAL, second_goal_deg)
+        self._last_first_goal_deg = first_goal_deg
+        self._last_second_goal_deg = second_goal_deg
+
+        first_pid_gains = (
+            self._first_stage_pid.getP(),
+            self._first_stage_pid.getI(),
+            self._first_stage_pid.getD(),
+        )
+        second_pid_gains = (
+            self._second_stage_pid.getP(),
+            self._second_stage_pid.getI(),
+            self._second_stage_pid.getD(),
+        )
+        self._last_first_pid_gains = first_pid_gains
+        self._last_second_pid_gains = second_pid_gains
+        self._put_gain_entries(
+            self._KEY_FIRST_PID_PREFIX, ("P", "I", "D"), first_pid_gains
+        )
+        self._put_gain_entries(
+            self._KEY_SECOND_PID_PREFIX, ("P", "I", "D"), second_pid_gains
+        )
+
+        first_ff_gains = (
+            self._first_stage_feedforward.getKs(),
+            self._first_stage_feedforward.getKv(),
+            self._first_stage_gravity_g1,
+            self._first_stage_gravity_g2,
+        )
+        second_ff_gains = (
+            self._second_stage_feedforward.getKs(),
+            self._second_stage_feedforward.getKv(),
+            self._second_stage_gravity_g,
+        )
+        self._last_first_ff_gains = first_ff_gains
+        self._last_second_ff_gains = second_ff_gains
+        self._put_gain_entries(
+            self._KEY_FIRST_FF_PREFIX, ("S", "V", "G1", "G2"), first_ff_gains
+        )
+        self._put_gain_entries(
+            self._KEY_SECOND_FF_PREFIX, ("S", "V", "G"), second_ff_gains
+        )
+
+        # Mechanism2d in meters. Green is measured pose, red is profile setpoint.
+        # Child ligament angles are relative to their parent, matching theta2.
+        first_stage_angle, second_stage_angle = home_angles
 
         self._mechanism = wpilib.Mechanism2d(2.0, 2.0)
         self._mechanism_root = self._mechanism.getRoot("Arm", 0.5, 0.3)
@@ -245,18 +281,10 @@ class Arm(commands2.Subsystem):
     def setGoal(
         self, first_stage_angle: float, second_stage_angle: float
     ) -> None:
-        """Set where both joints should go. ``periodic`` drives them there.
+        """Clamp and store (theta1, theta2) goals in radians for periodic().
 
-        This only stores the goal; it commands no voltage. Angles outside the
-        mechanical travel are clamped, so a bad constant moves the arm to a
-        limit instead of through it.
-
-        :param first_stage_angle: desired theta1 in radians. Zero is the arm
-            horizontal and facing front of the robot; positive raises it.
-        :param second_stage_angle: desired theta2 in radians, relative to the
-            first stage. Zero means the second stage is folded parallel to the
-            first stage; positive follows the first stage's direction. This is
-            the relative joint coordinate, not the base-absolute encoder angle.
+        theta1 is CCW from horizontal forward. theta2 is relative to link 1
+        (0 is straight, pi is folded back).
         """
         self._goal = (
             min(
@@ -269,15 +297,103 @@ class Arm(commands2.Subsystem):
             ),
         )
 
-        # Push the goal into the profiled controllers. The profiles are what
-        # generate the motion, so a goal that only lands in self._goal would
-        # never move the arm.
         self._first_stage_pid.setGoal(self._goal[0])
         self._second_stage_pid.setGoal(self._goal[1])
 
     def getGoal(self) -> tuple[float, float]:
         """Return the clamped ``(theta1, theta2)`` goal in radians."""
         return self._goal
+
+    @staticmethod
+    def _put_gain_entries(
+        prefix: str, labels: tuple[str, ...], gains: tuple[float, ...]
+    ) -> None:
+        """Publish editable gain entries seeded with the current values."""
+        for label, gain in zip(labels, gains):
+            wpilib.SmartDashboard.putNumber(f"{prefix}/{label}", gain)
+
+    @staticmethod
+    def _read_gain_entries(
+        prefix: str,
+        labels: tuple[str, ...],
+        cached: tuple[float, ...],
+    ) -> tuple[float, ...]:
+        """Read dashboard gains, falling back to the last applied values."""
+        return tuple(
+            wpilib.SmartDashboard.getNumber(f"{prefix}/{label}", gain)
+            for label, gain in zip(labels, cached)
+        )
+
+    def updateDashboardTuning(self) -> None:
+        """Apply changed SmartDashboard goals (deg) and PID/FF gains at 10 Hz."""
+        first_goal_deg = wpilib.SmartDashboard.getNumber(
+            self._KEY_FIRST_GOAL, self._last_first_goal_deg
+        )
+        second_goal_deg = wpilib.SmartDashboard.getNumber(
+            self._KEY_SECOND_GOAL, self._last_second_goal_deg
+        )
+        first_goal_changed = first_goal_deg != self._last_first_goal_deg
+        second_goal_changed = second_goal_deg != self._last_second_goal_deg
+        if first_goal_changed or second_goal_changed:
+            self._last_first_goal_deg = first_goal_deg
+            self._last_second_goal_deg = second_goal_deg
+            goal_first, goal_second = self._goal
+            if first_goal_changed:
+                goal_first = math.radians(first_goal_deg)
+            if second_goal_changed:
+                goal_second = math.radians(second_goal_deg)
+            self.setGoal(goal_first, goal_second)
+            print(
+                "[Arm] Dashboard goal -> first "
+                f"{math.degrees(self._goal[0]):.2f} deg, second "
+                f"{math.degrees(self._goal[1]):.2f} deg"
+            )
+
+        first_pid_gains = self._read_gain_entries(
+            self._KEY_FIRST_PID_PREFIX,
+            ("P", "I", "D"),
+            self._last_first_pid_gains,
+        )
+        if first_pid_gains != self._last_first_pid_gains:
+            self._last_first_pid_gains = first_pid_gains
+            self._first_stage_pid.setPID(*first_pid_gains)
+            print(f"[Arm] Updated first stage PID to: {first_pid_gains}")
+
+        second_pid_gains = self._read_gain_entries(
+            self._KEY_SECOND_PID_PREFIX,
+            ("P", "I", "D"),
+            self._last_second_pid_gains,
+        )
+        if second_pid_gains != self._last_second_pid_gains:
+            self._last_second_pid_gains = second_pid_gains
+            self._second_stage_pid.setPID(*second_pid_gains)
+            print(f"[Arm] Updated second stage PID to: {second_pid_gains}")
+
+        first_ff_gains = self._read_gain_entries(
+            self._KEY_FIRST_FF_PREFIX,
+            ("S", "V", "G1", "G2"),
+            self._last_first_ff_gains,
+        )
+        if first_ff_gains != self._last_first_ff_gains:
+            self._last_first_ff_gains = first_ff_gains
+            kS, kV, kG1, kG2 = first_ff_gains
+            self._first_stage_feedforward.setKs(kS)
+            self._first_stage_feedforward.setKv(kV)
+            self.setFirstStageGravityGains(kG1, kG2)
+            print(f"[Arm] Updated first stage FF to: {first_ff_gains}")
+
+        second_ff_gains = self._read_gain_entries(
+            self._KEY_SECOND_FF_PREFIX,
+            ("S", "V", "G"),
+            self._last_second_ff_gains,
+        )
+        if second_ff_gains != self._last_second_ff_gains:
+            self._last_second_ff_gains = second_ff_gains
+            kS, kV, kG = second_ff_gains
+            self._second_stage_feedforward.setKs(kS)
+            self._second_stage_feedforward.setKv(kV)
+            self.setSecondStageGravityGain(kG)
+            print(f"[Arm] Updated second stage FF to: {second_ff_gains}")
 
     @staticmethod
     def _within_arrival_tolerance(angle: float, goal: float) -> bool:
@@ -293,12 +409,7 @@ class Arm(commands2.Subsystem):
     def goTo(
         self, first_stage_angle: float, second_stage_angle: float
     ) -> commands2.Command:
-        """Command that drives the arm to a pose and ends when it arrives.
-
-        The control loop lives in ``periodic``, so this command only sets the
-        goal: it executes nothing. It requires the arm so nothing else can
-        re-goal it mid-move, and it ends on ``atGoal`` or the safety timeout.
-        """
+        """Set a joint goal and wait until atGoal() or the move timeout."""
         return commands2.FunctionalCommand(
             lambda: self.setGoal(first_stage_angle, second_stage_angle),
             lambda: None,
@@ -308,19 +419,14 @@ class Arm(commands2.Subsystem):
         ).withTimeout(ArmConstants.kMoveTimeoutSeconds)
 
     def periodic(self) -> None:
-        """Run the arm control loop once per scheduler tick.
+        """Step the arm control loop every tick.
 
-        This is the only place that commands arm voltage, and the scheduler
-        calls it every tick no matter which command (if any) owns the arm.
-        Putting the loop in a default command instead would let any command
-        requiring the arm preempt it, which stops the loop and leaves the arm
-        on a stale voltage mid-move.
+        Keeping voltage control here rather than in a default command ensures
+        commands that require Arm cannot preempt the loop and leave stale voltage.
         """
         if not wpilib.DriverStation.isEnabled():
-            # Park the profiles on the measured pose while disabled: no
-            # voltage, no setpoint windup, and the first tick after enable
-            # profiles from where the arm actually is instead of jumping to a
-            # setpoint that moved on without it.
+            # Reset profiles to measured angles while disabled to prevent windup
+            # and sudden jumps on re-enable.
             first_stage_angle, second_stage_angle = self.getAngles()
             self._first_stage_pid.reset(first_stage_angle)
             self._second_stage_pid.reset(second_stage_angle)
@@ -329,7 +435,7 @@ class Arm(commands2.Subsystem):
         self._runControlLoop()
 
     def _runControlLoop(self) -> None:
-        """One control tick toward ``_goal``: profile, feedforward, feedback."""
+        """Run one profiled PID + feedforward + gravity tick toward _goal."""
         first_stage_angle_now, second_stage_angle_now = self.getAngles()
 
         first_stage_pid_output = self._first_stage_pid.calculate(
@@ -339,13 +445,16 @@ class Arm(commands2.Subsystem):
             second_stage_angle_now
         )
 
-        # Feedforward is evaluated at the profile's setpoint (position and
-        # velocity), gravity at the measured pose, which is where it acts.
+        # Evaluate velocity FF at the profile setpoint and gravity at measured angles.
         first_stage_setpoint = self._first_stage_pid.getSetpoint()
         second_stage_setpoint = self._second_stage_pid.getSetpoint()
 
         first_stage_gravity, second_stage_gravity = gravity_voltages(
-            first_stage_angle_now, second_stage_angle_now
+            first_stage_angle_now,
+            second_stage_angle_now,
+            first_stage_g1=self._first_stage_gravity_g1,
+            first_stage_g2=self._first_stage_gravity_g2,
+            second_stage_g=self._second_stage_gravity_g,
         )
 
         first_stage_ff_output = (
@@ -379,9 +488,7 @@ class Arm(commands2.Subsystem):
     def _setVoltages(
         self, first_stage_voltage: float, second_stage_voltage: float
     ) -> None:
-        """
-        set voltage for motors powering the first and second stage of the arm
-        """
+        """Apply motor voltages to both arm stages."""
         for motor in self._first_stage_arm_motors:
             motor.setVoltage(first_stage_voltage)
 
@@ -389,9 +496,7 @@ class Arm(commands2.Subsystem):
             motor.setVoltage(second_stage_voltage)
 
     def publishTelemetry(self) -> None:
-        """
-        publish both stages' state, the profile setpoints, and the Mechanism2d
-        """
+        """Publish joint state, setpoints, outputs, and Mechanism2d to SmartDashboard."""
         first_stage_angle, second_stage_angle = self.getAngles()
         first_stage_velocity, second_stage_velocity = self.getVelocities()
         first_stage_setpoint = self._first_stage_pid.getSetpoint()
@@ -407,15 +512,22 @@ class Arm(commands2.Subsystem):
             math.degrees(second_stage_setpoint.position)
         )
 
+        first_pid_output, first_ff_output, first_voltage = (
+            self.getFirstStageOutputs()
+        )
+        second_pid_output, second_ff_output, second_voltage = (
+            self.getSecondStageOutputs()
+        )
+
         joints = (
             (
                 "First Stage",
                 first_stage_angle,
                 first_stage_velocity,
                 first_stage_setpoint,
-                self._first_stage_last_voltage,
-                self._first_stage_last_pid,
-                self._first_stage_last_ff,
+                first_voltage,
+                first_pid_output,
+                first_ff_output,
                 self._within_arrival_tolerance(
                     first_stage_angle, self._goal[0]
                 ),
@@ -425,9 +537,9 @@ class Arm(commands2.Subsystem):
                 second_stage_angle,
                 second_stage_velocity,
                 second_stage_setpoint,
-                self._second_stage_last_voltage,
-                self._second_stage_last_pid,
-                self._second_stage_last_ff,
+                second_voltage,
+                second_pid_output,
+                second_ff_output,
                 self._within_arrival_tolerance(
                     second_stage_angle, self._goal[1]
                 ),
@@ -450,9 +562,17 @@ class Arm(commands2.Subsystem):
             wpilib.SmartDashboard.putNumber(
                 f"Arm/{name} Setpoint (deg)", math.degrees(setpoint.position)
             )
+            wpilib.SmartDashboard.putNumber(
+                f"Arm/{name} Error (deg)",
+                math.degrees(setpoint.position - angle),
+            )
             wpilib.SmartDashboard.putNumber(f"Arm/{name} Velocity (rad/s)", velocity)
             wpilib.SmartDashboard.putNumber(
                 f"Arm/{name} Setpoint Velocity (rad/s)", setpoint.velocity
+            )
+            wpilib.SmartDashboard.putNumber(
+                f"Arm/{name} Velocity Error (rad/s)",
+                setpoint.velocity - velocity,
             )
             wpilib.SmartDashboard.putNumber(f"Arm/{name} Voltage (V)", voltage)
             wpilib.SmartDashboard.putNumber(
@@ -464,40 +584,24 @@ class Arm(commands2.Subsystem):
         wpilib.SmartDashboard.putNumber("Arm/Grabber Motor Velocity (rpm)", self._grabbermotor.getEncoder().getVelocity())
 
     def getAngles(self) -> tuple[float, float]:
-        """Return (first stage angle, second stage relative angle) in radians.
-
-        The second-stage absolute encoder measures the absolute angle of link 2
-        with respect to the robot base, i.e. ``theta1 + theta2``. Subtract the
-        first-stage angle to recover the elbow joint angle ``theta2`` relative
-        to link 1 that the controller, gravity model and Mechanism2d use.
-        """
-        angle1 = (
-            self._first_stage_absolute_encoder.getPosition()
-            * ArmConstants.kAbsEncoderPosistionConversionFactor1
+        """Return unwrapped (theta1, theta2) joint angles in radians from lead encoders."""
+        first_stage_angle = (
+            self._first_stage_arm_motors[0].getEncoder().getPosition()
         )
-        absolute_angle2 = (
-            self._second_stage_absolute_encoder.getPosition()
-            * ArmConstants.kAbsEncoderPosistionConversionFactor2
+        second_stage_angle = (
+            self._second_stage_arm_motors[0].getEncoder().getPosition()
         )
-        angle2 = absolute_angle2 - angle1
-        return angle1, angle2
+        return first_stage_angle, second_stage_angle
 
     def getVelocities(self) -> tuple[float, float]:
-        """Return (first stage, second stage relative) velocities in rad/s.
-
-        The second-stage encoder reports the absolute angular velocity of link
-        2, so subtract the first-stage angular velocity for the elbow rate.
-        """
-        omega1 = (
-            self._first_stage_absolute_encoder.getVelocity()
-            * ArmConstants.kAbsEncoderVelocityConversionFactor1
+        """Return (theta1, theta2) joint velocities in rad/s from lead encoders."""
+        first_stage_velocity = (
+            self._first_stage_arm_motors[0].getEncoder().getVelocity()
         )
-        absolute_omega2 = (
-            self._second_stage_absolute_encoder.getVelocity()
-            * ArmConstants.kAbsEncoderVelocityConversionFactor2
+        second_stage_velocity = (
+            self._second_stage_arm_motors[0].getEncoder().getVelocity()
         )
-        omega2 = absolute_omega2 - omega1
-        return omega1, omega2
+        return first_stage_velocity, second_stage_velocity
 
     def getFirstStageMotors(self) -> list[rev.SparkMax]:
         """Return the first stage Spark MAX controllers (simulation access)."""
@@ -506,14 +610,6 @@ class Arm(commands2.Subsystem):
     def getSecondStageMotors(self) -> list[rev.SparkMax]:
         """Return the second stage Spark MAX controllers (simulation access)."""
         return self._second_stage_arm_motors
-
-    def getFirstStageEncoderMotor(self) -> rev.SparkMax:
-        """Return the Spark MAX acting as the first-stage encoder (simulation access)."""
-        return self._first_stage_encoder_motor
-
-    def getSecondStageEncoderMotor(self) -> rev.SparkMax:
-        """Return the Spark MAX acting as the second-stage encoder (simulation access)."""
-        return self._second_stage_encoder_motor
 
     def getGrabberMotor(self) -> rev.SparkMax:
         """Return the grabber Spark MAX controller (simulation access)."""
@@ -526,6 +622,47 @@ class Arm(commands2.Subsystem):
     def getSecondStagePid(self) -> ProfiledPIDControllerRadians:
         """Return the second stage profiled position controller."""
         return self._second_stage_pid
+
+    def getFirstStageFeedforward(self) -> ArmFeedforward:
+        """Return the first stage arm feedforward for live tuning."""
+        return self._first_stage_feedforward
+
+    def getSecondStageFeedforward(self) -> ArmFeedforward:
+        """Return the second stage arm feedforward for live tuning."""
+        return self._second_stage_feedforward
+
+    def getFirstStageGravityGains(self) -> tuple[float, float]:
+        """Return the live shoulder gravity gains ``(kGa, kGb)`` in volts."""
+        return self._first_stage_gravity_g1, self._first_stage_gravity_g2
+
+    def setFirstStageGravityGains(self, kGa: float, kGb: float) -> None:
+        """Set the live shoulder gravity gains in volts."""
+        self._first_stage_gravity_g1 = kGa
+        self._first_stage_gravity_g2 = kGb
+
+    def getSecondStageGravityGain(self) -> float:
+        """Return the live elbow gravity gain ``kG`` in volts."""
+        return self._second_stage_gravity_g
+
+    def setSecondStageGravityGain(self, kG: float) -> None:
+        """Set the live elbow gravity gain in volts."""
+        self._second_stage_gravity_g = kG
+
+    def getFirstStageOutputs(self) -> tuple[float, float, float]:
+        """Return last first-stage ``(PID, FF, total)`` outputs in volts."""
+        return (
+            self._first_stage_last_pid,
+            self._first_stage_last_ff,
+            self._first_stage_last_voltage,
+        )
+
+    def getSecondStageOutputs(self) -> tuple[float, float, float]:
+        """Return last second-stage ``(PID, FF, total)`` outputs in volts."""
+        return (
+            self._second_stage_last_pid,
+            self._second_stage_last_ff,
+            self._second_stage_last_voltage,
+        )
 
     def grabGamePiece(self) -> commands2.Command:
         """Run the gripper inward, then stop. Ends on the grabber timeout."""

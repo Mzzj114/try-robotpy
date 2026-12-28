@@ -15,7 +15,7 @@ from commands.tune_path_pid import TunePathRotationPID, TunePathTranslationPID
 from commands.tune_pid import TuneDrivePID, TuneTurnFF, TuneTurnPID
 from constants import AutoConstants, OIConstants
 
-from debug_console import DebugConsole
+from debug_agent import DebugAgent
 from subsystems.swerve_drive import SwerveDrive
 from subsystems.arm import Arm
 from commands.arm_auto import getArmAuto
@@ -33,6 +33,7 @@ class Robot(commands2.TimedCommandRobot):
         # Odometry and control still run at the full loop rate.
         self.addPeriodic(self.swerve.publishTelemetry, 0.1)
         self.addPeriodic(self.swerve.publishSlowTelemetry, 1.0, 0.05)
+        self.addPeriodic(self.arm.updateDashboardTuning, 0.1)
         self.addPeriodic(self.arm.publishTelemetry, 0.1)
 
         self.driver_controller = CommandXboxController(
@@ -40,19 +41,17 @@ class Robot(commands2.TimedCommandRobot):
         )
 
 
-        # Load the auto once at startup so the autonomous period does not pay
-        # the file-parsing cost. AutoBuilder is configured by SwerveDrive.
+        # Preload auto at startup so autonomousInit does not parse JSON on the field.
         self.auto_command = getArmAuto(self.arm, self.swerve)
 
-        # Sysid stuff
+        # SysId (uncomment both lines before characterizing steering)
         # self.startDataloger()
         # self.configureSysidKeybinds()
         self.steering_sysid = SteeringSysIdCommands(self.swerve)
 
         self.configureKeybinds()
 
-        # Tuning helpers: run these from SmartDashboard to tune one module's
-        # drive/steering PID live. They interrupt the default teleop command.
+        # Live swerve tuning commands; each interrupts default teleop drive.
         wpilib.SmartDashboard.putData(
             "Tune/Tune Drive PID", TuneDrivePID(self.swerve)
         )
@@ -63,8 +62,6 @@ class Robot(commands2.TimedCommandRobot):
             "Tune/Tune Turn FF", TuneTurnFF(self.swerve)
         )
 
-        # PathPlanner PID tuning: follow the matching path from
-        # deploy/pathplanner/paths while editing that axis's gains live.
         wpilib.SmartDashboard.putData(
             "Tune/Tune Path Translation PID",
             TunePathTranslationPID(self.swerve),
@@ -75,18 +72,12 @@ class Robot(commands2.TimedCommandRobot):
             TunePathRotationPID(self.swerve),
         )
 
-        # Manual single-module test: type a speed (m/s) and angle (deg) in
-        # SmartDashboard to command one module directly.
         wpilib.SmartDashboard.putData(
             "Test/Module State", ModuleTestCommand(self.swerve)
         )
 
-        # Debug-only remote Python console over NetworkTables. Write code to
-        # /Debug/Cmd and read the result from /Debug/Out. Test use only; never
-        # enable this on a competition robot.
-        self.debug = DebugConsole(self)
-
-        print("[robotInit] Swerve drive and teleop command ready")
+        # Test-only NetworkTables Python REPL
+        self.debug = DebugAgent(self)
 
     def configureKeybinds(self) -> None:
 
@@ -114,17 +105,13 @@ class Robot(commands2.TimedCommandRobot):
         )
         self.driver_controller.y().whileTrue(AlignToPose(self.swerve, AutoConstants.kDriveToOriginPose))
 
-        # A: extend the arm, and retract when it is released. Both commands
-        # only move the goal -- Arm.periodic() runs the control loop, so they
-        # do not need to tick the arm themselves.
+        # Extend on press, retract on release; Arm.periodic() runs the control loop.
         self.driver_controller.a().onTrue(self.arm.extendArm())
         self.driver_controller.a().onFalse(self.arm.retractArm())
 
     def configureSysidKeybinds(self) -> None:
-        # Steering SysId. These are test-only bindings: the command runs only
-        # while the button is held and releasing it stops the motors. Put the
-        # robot on blocks first: the azimuth modules must pivot freely, and
-        # they have no hard stop. Release early if a cable starts to twist.
+        # Hold-to-run steering SysId bindings. Put the robot on blocks first;
+        # azimuth modules have no hard stop.
 
         def _button_trigger(button: Trigger) -> Trigger:
             """Ignore button reads when no controller is plugged in."""
@@ -151,9 +138,7 @@ class Robot(commands2.TimedCommandRobot):
         )
 
     def startDataloger(self):
-        # SysId writes through DataLogManager, so logging must be running
-        # before any characterization test. This also records NetworkTables
-        # and Driver Station data to the same .wpilog.
+        # SysId logs through DataLogManager, so start it before running tests.
         wpilib.DataLogManager.start()
         wpilib.DriverStation.startDataLog(
             wpilib.DataLogManager.getLog()
@@ -162,9 +147,6 @@ class Robot(commands2.TimedCommandRobot):
     def robotPeriodic(self) -> None:
         """Run the command scheduler and publish driver input every loop."""
         commands2.CommandScheduler.getInstance().run()
-
-        # Execute any pending debug console command.
-        self.debug.periodic()
 
         # Raw controller axes; confirms the sticks are read and centered.
         wpilib.SmartDashboard.putNumber(
@@ -188,6 +170,8 @@ class Robot(commands2.TimedCommandRobot):
         wpilib.SmartDashboard.putNumber(
             "Swerve/Navx Angle", self.swerve.getRotation2d().degrees()
         )
+        
+        self.debug.periodic()
 
 
     def disabledInit(self) -> None:

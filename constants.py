@@ -1,8 +1,4 @@
-"""Hardware constants for the MK4i swerve drivetrain and first stage arm.
-
-These values are placeholders based on common MK4i configurations.
-Update them to match the actual robot wiring and chosen gear ratio.
-"""
+"""Hardware, vision, SysId, auto, and OI constants (SI units internally)."""
 
 import math
 
@@ -57,62 +53,57 @@ class DriveConstants:
 
 class ArmConstants:
     kFirstStageMotorIDs = [4, 5, 6]
-    kFirstStageAbsEncoderID = 14
     kFirstStageGearRatio = 1/60
     kGrabberGearRatio= 7/24
 
-    # TODO: tune all gains below with the real robot or make realistic assumptions with sim
-    
-    kFirstStageArmP = 2.0
+    # Home pose seeded into the lead Spark MAX relative encoder of each stage:
+    # shoulder straight up (pi/2), elbow folded back along link 1 (pi).
+    # See docs\cad\preseason-robot-home-posisiton.png
+    kFirstStageHomeAngle = math.pi / 2.0
+    kSecondStageHomeAngle = math.pi
+
+    # From docs/arm/trajectory-results.md: simulated plant truth (kS, kV, kA)
+    # and negative-feedback kp = 1 V/rad used in the capture runs. The report
+    # calls both identifications inconclusive. Shoulder gravity is kG_folded
+    # (0.369018) and assumes kG2 = kG_elbow (0.085490), so kG1 = 0.454508.
+    kFirstStageArmP = 1.0
     kFirstStageArmI = 0.0
     kFirstStageArmD = 0.0
 
     kFirstStageArmS = 0.0
-    kFirstStageArmV = 1.0
-    kFirstStageArmG1 = 0.2
-    kFirstStageArmG2 = 0.2
+    kFirstStageArmV = 1.024786
+    kFirstStageArmG1 = 0.454508
+    kFirstStageArmG2 = 0.085490
 
     kSecondStageMotorIDs = [7, 8, 9]
-    kSecondStageAbsEncoderID = 17
     kSecondStageGearRatio = 1/60
+
+    # Motor rotations -> joint radians; motor RPM -> joint rad/s.
+    kFirstStageEncoderPositionFactor = 2.0 * math.pi * kFirstStageGearRatio
+    kFirstStageEncoderVelocityFactor = kFirstStageEncoderPositionFactor / 60.0
+    kSecondStageEncoderPositionFactor = 2.0 * math.pi * kSecondStageGearRatio
+    kSecondStageEncoderVelocityFactor = kSecondStageEncoderPositionFactor / 60.0
     
-    kSecondStageArmP = 2.0
+    kSecondStageArmP = 1.0
     kSecondStageArmI = 0.0
     kSecondStageArmD = 0.0
 
     kSecondStageArmS = 0.0
-    kSecondStageArmV = 1.0
-    kSecondStageArmG = 0.2
+    kSecondStageArmV = 1.024786
+    kSecondStageArmG = 0.085490
 
 
     kGrabberCanID = 10
     kInvertGrabberMotor = False
 
-    # Simulated free speed used by physics.py to turn the grabber's commanded
-    # duty into an encoder velocity. It only affects the dashboard readout, so
-    # a plausible placeholder is enough until the real motor is known.
+    # Placeholder free speed for grabber dashboard sim until real motor is known.
     kGrabberFreeSpeedRpm = 6000.0
-
-    # TODO: confirm on real arm; also confirm if 1st and 2nd stage have the same conversion factor
-    # The first-stage encoder reads theta1 from horizontal. The mounted
-    # second-stage encoder reads the absolute angle of link 2 with respect to
-    # the robot base (theta1 + theta2); Arm.getAngles()/getVelocities()
-    # subtract the first stage to get the relative elbow angle/velocity.
-    kAbsEncoderPosistionConversionFactor1 = 2 * math.pi / 4
-    kAbsEncoderVelocityConversionFactor1 = 2 * math.pi / 4 / 60
-
-    kAbsEncoderPosistionConversionFactor2 = 2 * math.pi / 10
-    kAbsEncoderVelocityConversionFactor2 = 2 * math.pi / 10 / 60
-
-    kMotorPosistionConversionFactor = 2 * math.pi * kFirstStageGearRatio
 
     kMaxAngularSpeed = 0.1 * math.pi  # rad/s
     kModuleMaxAngularAcceleration = 0.2 * math.pi
 
-    # Mechanism mass properties, used by the two-link simulation in physics.py.
-    # Each link is modelled as a uniform rod: its centre of mass is at half its
-    # length and its inertia about that centre is (1/12) * m * L^2.
-    # TODO: replace the second stage numbers with the CAD mass properties.
+    # Uniform-rod mass properties for physics.py (CoM = L/2, I = m*L^2/12).
+    # TODO: replace second-stage numbers with CAD values.
     kFirstStageArmMassKg = 2.2
     kFirstStageArmLengthMeters = 0.686
     kFirstStageArmCenterOfMassMeters = kFirstStageArmLengthMeters / 2.0
@@ -131,36 +122,21 @@ class ArmConstants:
     kSecondStageArmEfficiency = 0.85
     kSecondStageArmDamping = 0.05  # N*m*s/rad, viscous friction at the elbow
 
-    # Mechanical joint travel, in radians. First stage theta1 is measured from
-    # horizontal; second stage limits bound the relative elbow angle theta2
-    # (relative to link 1), not the base-absolute encoder reading. One encoder
-    # turn maps to kAbsEncoderPosistionConversionFactor{1,2} radians of arm travel,
-    # so the real arm must stay below the wrap point (or the encoder needs a
-    # zero offset).
-    kFirstStageMinAngle = math.radians(-105)
-    kFirstStageMaxAngle = math.radians(150)
+    # Mechanical travel limits in radians.
+    kFirstStageMinAngle = math.radians(25)
+    kFirstStageMaxAngle = math.radians(145)
 
-    # TODO: placeholder second stage travel; measure it from the CAD and keep
-    # the absolute encoder readings inside the wrap range, not just theta2.
-    kSecondStageMinAngle = math.radians(-440)
-    kSecondStageMaxAngle = math.radians(260)
+    kSecondStageMinAngle = math.radians(-180)
+    kSecondStageMaxAngle = math.radians(540)
 
-    # Preset joint poses as (first stage theta1, relative second stage theta2)
-    # in radians. Hardcoded from the old teleop bindings; retune once the
-    # mechanism is measured.
-    kExtendPoseRadians = (math.radians(35.0), math.radians(-45.0))
-    kStowPoseRadians = (math.radians(90.0), math.radians(-90.0))
+    # Preset (theta1, theta2) poses in radians.
+    kExtendPoseRadians = (math.radians(45), math.radians(270))
+    kStowPoseRadians = (math.radians(90), math.radians(180))
 
-    # A joint counts as "arrived" within this distance of its goal. This is
-    # the window a goTo command ends on, so it decides how exact a pose is.
+    # Arrival window and safety timeout for Arm.goTo().
     kArrivalToleranceRadians = math.radians(3.0)
+    kMoveTimeoutSeconds = 40.0  # long cap for slow-speed testing
 
-    # Safety net for a blocked move: a goTo command gives up after this long,
-    # so an arm that cannot reach its goal can never hang an autonomous.
-    # 40s timeout for low speed testing
-    kMoveTimeoutSeconds = 40.0
-
-    # How long the gripper runs per grab/release, before its command ends.
     kGrabberTimeoutSeconds = 1.0
 
 
@@ -213,51 +189,33 @@ class ModuleConstants:
 class VisionConstants:
     """Limelight MegaTag2 localization settings."""
 
-    # Each entry is (NetworkTables table name, camera IP). These names are
-    # the "NetworkTables Name" values currently configured on the cameras.
-    # The field map and the camera's robot-space pose (LL Forward/Right/Up/
-    # Roll/Pitch/Yaw) must also be configured in each camera's web UI.
+    # (NetworkTables name, camera IP). Match names and mount poses in each web UI.
     kLimelights = (
         ("limelight-left", "10.83.26.17"),
         ("limelight-front", "10.83.26.18"),
         ("limelight-right", "10.83.26.19"),
     )
 
-    # The yaw sent to MegaTag2 is CCW-positive and 0 degrees must point along
-    # the loaded .fmap's +x axis (the red alliance wall on a standard FRC
-    # map). Zero the NavX in that orientation at startup.
-    # MegaTag2 estimates are not trusted while the robot spins faster than
-    # this. NavX getRate() is in degrees per second.
+    # Reject MegaTag2 frames above this NavX spin rate (deg/s).
     kMaxAngularVelocityDps = 360.0
 
-    # Docs recommendation: trust vision translation, but not its heading.
-    # MegaTag2 heading comes from the gyro sent in robot_orientation_set.
+    # Trust MegaTag2 translation; ignore its heading since it comes from our gyro.
     kVisionStdDevs = (0.7, 0.7, 9999999.0)
 
 
 class SteeringSysIdConstants:
-    """Steering (azimuth) SysId configuration.
-
-    Run these tests with the robot on blocks: the wheels must be off the
-    ground so the modules can pivot without tire scrub. A 21.43:1 NEO 550 can
-    spin a module very fast, and there is no hard stop, so both tests are
-    deliberately short. Each forward/reverse pair roughly unwinds the module,
-    keeping cable twist to about one to two revolutions per test.
-    """
+    """Short steering SysId limits. Run on blocks; azimuth modules have no hard stop."""
 
     kMechanismName = "steering"
 
-    # Conservative ramp and step; see the class docstring for why.
-    kRampRate = 0.7  # volts per second
-    kStepVoltage = 7.0  # volts, dynamic test
-    kTimeout = 5.0  # seconds, backstop for either routine
+    kRampRate = 0.7  # V/s
+    kStepVoltage = 7.0  # V
+    kTimeout = 5.0  # s
 
-    # Per-test limits; the shorter of these and kTimeout wins.
-    kQuasistaticDuration = 3.0  # seconds, reaches about 1.8 V
-    kDynamicDuration = 1.5  # seconds
+    kQuasistaticDuration = 3.0  # s
+    kDynamicDuration = 1.5  # s
 
-    # A test may start only when the drive wheels and steering axes are
-    # essentially stationary.
+    # Modules must be stationary before starting a steering test.
     kMaxStartDriveSpeedMetersPerSecond = 0.1
     kMaxStartSteeringSpeedTurnsPerSecond = 0.1
 

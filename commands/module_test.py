@@ -1,12 +1,6 @@
-"""Manual single-module test command.
+"""Command one swerve module directly from SmartDashboard speed (m/s) and angle (deg).
 
-Reads a desired drive speed and steering angle from SmartDashboard and commands
-one swerve module directly, bypassing the chassis kinematics. Useful for
-bringing up wiring, steering direction, and encoder offsets on a single module
-without the other three moving.
-
-Run it from SmartDashboard under ``Test/``; it requires the swerve subsystem,
-so the default teleop command is interrupted while it runs.
+Scheduled under `Test/`; requires SwerveDrive so it interrupts teleop.
 """
 
 import commands2

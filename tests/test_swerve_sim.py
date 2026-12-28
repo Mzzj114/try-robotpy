@@ -1,9 +1,4 @@
-"""Simulation-backed contract tests for the swerve drivetrain.
-
-These run the real robot code under pyfrc's simulated HAL, exercising the
-Spark MAX / CANcoder / NavX wrappers without physical hardware. Physics
-support in physics.py makes odometry and the gyro track commanded motion.
-"""
+"""Simulation-backed tests for swerve kinematics, odometry, gyro, and auto."""
 
 import json
 import math
@@ -28,13 +23,11 @@ _PATH_DIR = _ROOT / "deploy" / "pathplanner" / "paths"
 
 
 def _point_module_forward(module, control: "TestController") -> None:
-    """Force the module's wheel to point forward (0 rad).
+    """Set simulated CANcoder to wheel-forward (0 rad) and step while disabled.
 
-    The CANcoder reports ``wheel_angle + angular_offset`` (see ``physics.py``),
-    so wheel-forward corresponds to a raw position equal to the module's
-    angular offset, not 0. Phoenix only publishes the written value to the
-    StatusSignal after a sim tick; step while disabled so physics.py (which
-    runs only when enabled) does not overwrite it.
+    CANcoder raw position is (wheel_angle + angular_offset) in rotations.
+    Stepping while disabled lets Phoenix publish the value without physics.py
+    overwriting it.
     """
     offset_rotations = module.get_angular_offset().radians() / (2.0 * math.pi)
     coder_sim = module.get_can_coder().sim_state

@@ -1,25 +1,11 @@
-"""Steering SysId commands for the swerve drivetrain.
+"""Steering (azimuth) SysId commands.
 
-The azimuth motors are run open-loop with a common voltage while the drive
-motors are held at zero. The routine logs applied voltage, angle, and angular
-speed for all four modules; analyze one representative module (front-left is
-a good default) in SysId. ``robotInit`` must start DataLogManager before
-these commands are used.
+Runs all four steering motors open-loop while holding drive at 0 V, logging
+voltage, angle (rot), and velocity (rot/s) for each module. Start
+DataLogManager in robotInit before running, and put the robot on blocks first
+since azimuth modules have no hard stop.
 
-The drive motors were characterized separately; this file contains only the
-steering routine so a steering log never contains drive data.
-
-Run the tests from teleop with the driver controller (hold the button), with
-the robot on blocks so the wheels can pivot freely:
-
-- A: quasistatic forward
-- B: quasistatic reverse
-- X: dynamic forward
-- Y: dynamic reverse
-
-The steering tests are intentionally short because an azimuth module has no
-hard stop. Running a forward/reverse pair roughly unwinds the module; if you
-run only forward tests, unwind the modules by hand before the cables twist.
+Teleop bindings when enabled: A/B quasistatic fwd/rev, X/Y dynamic fwd/rev.
 
 References:
 - https://docs.wpilib.org/en/stable/docs/software/advanced-controls/system-identification/creating-routine.html
@@ -58,11 +44,7 @@ class SteeringSysIdCommands:
         )
 
     def _prepare(self) -> commands2.Command:
-        """Stop the drive wheels and wait for the modules to settle.
-
-        There is no timeout: if an encoder never reads near zero, release the
-        button to abort rather than start a test from a moving module.
-        """
+        """Hold 0 V until all modules stop moving. Release the button to abort."""
         return commands2.RunCommand(
             self._swerve.stopForSteeringSysId, self._swerve
         ).until(self._swerve.isSteeringSysIdReady)

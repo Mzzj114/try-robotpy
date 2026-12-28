@@ -1,11 +1,8 @@
-"""A single MK4i swerve module using two Spark MAX controllers.
+"""Single MK4i swerve module (NEO Vortex drive, NEO 550 azimuth, CTRE CANcoder).
 
-Both control loops run on the roboRIO and output a voltage to their Spark MAX.
-The drive motor is a NEO Vortex whose velocity loop reads the Spark MAX
-built-in encoder. The azimuth motor is a NEO 550 whose position loop reads a
-CTRE CANcoder on the steering axis. A CANcoder talks over CAN, so it cannot
-feed the Spark MAX data port; the position loop must live on the roboRIO
-instead of on the Spark MAX.
+Both loops run on the roboRIO and output voltage to the Spark MAX controllers.
+CANcoders talk over CAN rather than the Spark MAX data port, so steering cannot
+run onboard.
 
 References:
 - REV Spark MAX API: https://robotpy.readthedocs.io/projects/rev/en/stable/api.html
@@ -46,11 +43,8 @@ class SwerveModule:
     ) -> None:
         """Construct a swerve module.
 
-        :param drive_can_id: CAN ID for the NEO Vortex drive Spark MAX.
-        :param turn_can_id: CAN ID for the NEO 550 azimuth Spark MAX.
-        :param can_coder_id: CAN ID for the azimuth CTRE CANcoder.
-        :param angular_offset: Radians to subtract from the CANcoder reading so
-            that a wheel angle of 0 corresponds to robot forward.
+        angular_offset (rad) is subtracted from the CANcoder reading so 0 rad
+        points straight forward.
         """
         self._angular_offset = Rotation2d(angular_offset)
 
@@ -102,9 +96,7 @@ class SwerveModule:
         self._turn_velocity_signal = self._can_coder.get_velocity()
         self._magnet_health_signal = self._can_coder.get_magnet_health()
 
-        # Steering profiled PID + feedforward runs on the roboRIO because the
-        # Spark MAX has no encoder. Continuous input lets the wheel take the
-        # shortest path across +/- pi; the profile limits angular rate.
+        # RoboRIO profiled steering loop with continuous input across +/- pi.
         self._turn_pid = ProfiledPIDControllerRadians(
             ModuleConstants.kTurnP,
             ModuleConstants.kTurnI,
@@ -121,9 +113,7 @@ class SwerveModule:
             ModuleConstants.kTurnA,
         )
 
-        # Drive velocity PID + feedforward also runs on the roboRIO. The Spark
-        # MAX built-in encoder is the feedback, but the loop lives here so both
-        # swerve loops can be tuned and logged the same way.
+        # RoboRIO drive velocity loop using the Spark MAX built-in encoder.
         self._drive_pid = PIDController(
             ModuleConstants.kDriveP,
             ModuleConstants.kDriveI,
@@ -193,12 +183,7 @@ class SwerveModule:
     def _apply_steering_target(
         self, target_angle: Rotation2d, current_rotation: Rotation2d
     ) -> None:
-        """Run the azimuth loop toward an encoder-frame target angle.
-
-        ``current_rotation`` and ``target_angle`` both include the module's
-        angular offset. Callers that already read the CANcoder pass it in to
-        avoid a second CAN read in the same loop.
-        """
+        """Command steering voltage toward an encoder-frame target (offset included)."""
         turn_output = self._turn_pid.calculate(
             current_rotation.radians(), target_angle.radians()
         )
@@ -360,24 +345,16 @@ class SwerveModule:
         self._desired_state = desired_state
 
     def setDriveVoltage(self, voltage: float) -> None:
-        """Apply an open-loop voltage to the drive motor.
-
-        The steering SysId routine uses this to hold the drive wheels at zero
-        while the azimuth motors are characterized.
-        """
+        """Apply an open-loop voltage (V) to the drive motor."""
         self._drive_voltage_command = voltage
         self._drive_motor.setVoltage(voltage)
 
     def getDriveVelocity(self) -> float:
-        """Return drive wheel speed in meters per second."""
+        """Return drive wheel speed in m/s."""
         return self._drive_encoder.getVelocity()
 
     def setSteeringVoltage(self, voltage: float) -> None:
-        """Apply an open-loop voltage to the azimuth motor.
-
-        Used by SysId, which identifies the steering plant from voltage rather
-        than the normal position PID.
-        """
+        """Apply an open-loop voltage (V) to the azimuth motor (used by SysId)."""
         self._turn_voltage_command = voltage
         self._turn_motor.setVoltage(voltage)
 

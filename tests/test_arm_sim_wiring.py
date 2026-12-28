@@ -1,21 +1,11 @@
-"""Simulation-backed contract tests for the arm subsystem.
-
-Test arm model behavior lives in test_arm_model.py. This file checks the
-subsystem contract: physical encoder readings map to the joint coordinate
-system, goals are clamped and observable, and goTo has clear lifecycle
-behavior.
-
-Spark MAX encoder simulation writes are in raw motor-shaft turns and RPM.
-The independent constants below describe the physical encoder gearing, so
-these tests do not derive their expectations from the production conversion
-factors they are intended to verify.
-"""
+"""Simulation-backed contract tests for the arm subsystem and lead-encoder wiring."""
 
 import math
 from typing import TYPE_CHECKING
 
 import pytest
 import rev
+from wpilib import SmartDashboard
 
 from constants import ArmConstants
 
@@ -24,73 +14,152 @@ if TYPE_CHECKING:
     from robot import Robot
 
 
-# The first-stage encoder turns once per four radians of arm travel; the
-# second-stage encoder turns once per ten radians of base-absolute link angle.
-_FIRST_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 4.0
-_SECOND_ENCODER_RADIANS_PER_TURN = 2.0 * math.pi / 10.0
+_ARM_MOTOR_TO_JOINT_RATIO = 1.0 / 60.0
+
+
+def _first_stage_encoder_sim(robot: "Robot") -> rev.SparkRelativeEncoderSim:
+    """Return the simulated relative encoder on the first-stage lead motor."""
+    return rev.SparkRelativeEncoderSim(robot.arm.getFirstStageMotors()[0])
+
+
+def _second_stage_encoder_sim(robot: "Robot") -> rev.SparkRelativeEncoderSim:
+    """Return the simulated relative encoder on the second-stage lead motor."""
+    return rev.SparkRelativeEncoderSim(robot.arm.getSecondStageMotors()[0])
 
 
 def _write_joint_sensors(
     robot: "Robot",
     first_angle: float,
-    relative_elbow_angle: float,
+    second_angle: float,
     first_velocity: float = 0.0,
-    relative_elbow_velocity: float = 0.0,
+    second_velocity: float = 0.0,
 ) -> None:
-    """Inject physical joint position/velocity through the encoder sims.
-
-    :param first_angle: theta1 in radians from horizontal, CCW positive.
-    :param relative_elbow_angle: theta2 in radians relative to link 1.
-    :param first_velocity: theta1dot in radians per second.
-    :param relative_elbow_velocity: theta2dot in radians per second.
-    """
-    first_encoder = rev.SparkRelativeEncoderSim(
-        robot.arm.getFirstStageEncoderMotor()
-    )
-    second_encoder = rev.SparkRelativeEncoderSim(
-        robot.arm.getSecondStageEncoderMotor()
-    )
-
-    first_encoder.setPosition(first_angle / _FIRST_ENCODER_RADIANS_PER_TURN)
-    first_encoder.setVelocity(
-        first_velocity * 60.0 / _FIRST_ENCODER_RADIANS_PER_TURN
-    )
-
-    absolute_link_angle = first_angle + relative_elbow_angle
-    absolute_link_velocity = first_velocity + relative_elbow_velocity
-    second_encoder.setPosition(
-        absolute_link_angle / _SECOND_ENCODER_RADIANS_PER_TURN
-    )
-    second_encoder.setVelocity(
-        absolute_link_velocity * 60.0 / _SECOND_ENCODER_RADIANS_PER_TURN
-    )
+    """Write joint angles (rad) and rates (rad/s) to the lead encoder sims."""
+    first = _first_stage_encoder_sim(robot)
+    second = _second_stage_encoder_sim(robot)
+    first.setPosition(first_angle)
+    first.setVelocity(first_velocity)
+    second.setPosition(second_angle)
+    second.setVelocity(second_velocity)
 
 
-def test_encoders_report_joint_angles_relative_to_the_first_stage(
+@pytest.fixture
+def stale_startup_encoder_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, bool]:
+    """Make encoder position reads look stale during robot initialization."""
+    original_get_position = rev.SparkRelativeEncoder.getPosition
+    state = {"stale": True}
+
+    def get_position(encoder: rev.SparkRelativeEncoder) -> float:
+        if state["stale"]:
+            return 0.0
+        return original_get_position(encoder)
+
+    monkeypatch.setattr(rev.SparkRelativeEncoder, "getPosition", get_position)
+    return state
+
+
+def test_startup_goal_uses_home_pose_even_if_encoder_readback_lags(
+    stale_startup_encoder_reads: dict[str, bool],
+    robot: "Robot",
+    control: "TestController",
+) -> None:
+    """Startup state and dashboard goals do not depend on an immediate readback."""
+    with control.run_robot():
+        stale_startup_encoder_reads["stale"] = False
+        home = (ArmConstants.kFirstStageHomeAngle, ArmConstants.kSecondStageHomeAngle)
+
+        assert robot.arm.getGoal() == pytest.approx(home)
+        assert SmartDashboard.getNumber(
+            "Arm/First Stage Goal (deg)", math.nan
+        ) == pytest.approx(math.degrees(home[0]))
+        assert SmartDashboard.getNumber(
+            "Arm/Second Stage Goal (deg)", math.nan
+        ) == pytest.approx(math.degrees(home[1]))
+
+
+def test_home_pose_seeds_encoders_and_configures_factors(
     control: "TestController", robot: "Robot"
 ) -> None:
-    """Link 2 is measured from the base; the arm reports its elbow angle."""
-    with control.run_robot():
-        shoulder = math.radians(45.0)
-        absolute_link = math.radians(72.0)
-        shoulder_velocity = math.radians(30.0)
-        absolute_link_velocity = math.radians(120.0)
+    """Startup seeds both lead encoders at home with 1/60 joint factors."""
+    expected_position_factor = 2.0 * math.pi * _ARM_MOTOR_TO_JOINT_RATIO
+    expected_velocity_factor = expected_position_factor / 60.0
+    home = (ArmConstants.kFirstStageHomeAngle, ArmConstants.kSecondStageHomeAngle)
 
+    with control.run_robot():
+        for encoder_sim in (
+            _first_stage_encoder_sim(robot),
+            _second_stage_encoder_sim(robot),
+        ):
+            assert encoder_sim.getPositionConversionFactor() == pytest.approx(
+                expected_position_factor
+            )
+            assert encoder_sim.getVelocityConversionFactor() == pytest.approx(
+                expected_velocity_factor
+            )
+
+        assert home == pytest.approx((math.pi / 2.0, math.pi))
+        assert robot.arm.getAngles() == pytest.approx(home)
+        assert robot.arm.getVelocities() == pytest.approx((0.0, 0.0), abs=1e-9)
+        assert robot.arm.getGoal() == pytest.approx(home)
+
+
+def test_first_motor_in_each_stage_is_the_encoder_source(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """Non-lead stage motors cannot affect the reported joint state."""
+    with control.run_robot():
+        first_stage_angle = math.radians(135.0)
+        second_stage_angle = math.radians(-135.0)
         _write_joint_sensors(
             robot,
-            shoulder,
-            absolute_link - shoulder,
-            shoulder_velocity,
-            absolute_link_velocity - shoulder_velocity,
+            first_stage_angle,
+            second_stage_angle,
+            first_velocity=0.75,
+            second_velocity=-0.25,
         )
 
-        first_angle, second_angle = robot.arm.getAngles()
+        for motor in robot.arm.getFirstStageMotors()[1:]:
+            motor_sim = rev.SparkRelativeEncoderSim(motor)
+            motor_sim.setPosition(10.0)
+            motor_sim.setVelocity(5.0)
+        for motor in robot.arm.getSecondStageMotors()[1:]:
+            motor_sim = rev.SparkRelativeEncoderSim(motor)
+            motor_sim.setPosition(-10.0)
+            motor_sim.setVelocity(-5.0)
+
+        assert robot.arm.getAngles() == pytest.approx(
+            (first_stage_angle, second_stage_angle)
+        )
+        assert robot.arm.getVelocities() == pytest.approx((0.75, -0.25))
+
+
+def test_relative_encoders_report_continuous_multi_turn_angles(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """Joint angles are continuous across full turns without wrapping."""
+    first_angle = 3.0 * 2.0 * math.pi + 0.4
+    second_angle = -2.0 * 2.0 * math.pi - 0.3
+
+    with control.run_robot():
+        _write_joint_sensors(robot, first_angle, second_angle)
+
+        assert robot.arm.getAngles() == pytest.approx((first_angle, second_angle))
+
+
+def test_physics_publishes_joint_velocity_to_relative_encoders(
+    control: "TestController", robot: "Robot"
+) -> None:
+    """An enabled physics step writes both joint rates back to the encoders."""
+    with control.run_robot():
+        robot.arm.setGoal(math.radians(60.0), math.radians(150.0))
+        control.step_timing(seconds=0.2, autonomous=False, enabled=True)
+
         first_velocity, second_velocity = robot.arm.getVelocities()
 
-        assert first_angle == pytest.approx(math.radians(45.0))
-        assert second_angle == pytest.approx(math.radians(27.0))
-        assert first_velocity == pytest.approx(math.radians(30.0))
-        assert second_velocity == pytest.approx(math.radians(90.0))
+        assert abs(first_velocity) > 1e-4
+        assert abs(second_velocity) > 1e-4
 
 
 @pytest.mark.parametrize(
@@ -105,12 +174,12 @@ def test_encoders_report_joint_angles_relative_to_the_first_stage(
             (ArmConstants.kFirstStageMaxAngle, 0.0),
         ),
         (
-            (0.0, ArmConstants.kSecondStageMinAngle - 1.0),
-            (0.0, ArmConstants.kSecondStageMinAngle),
+            (0.8, ArmConstants.kSecondStageMinAngle - 1.0),
+            (0.8, ArmConstants.kSecondStageMinAngle),
         ),
         (
-            (0.0, ArmConstants.kSecondStageMaxAngle + 1.0),
-            (0.0, ArmConstants.kSecondStageMaxAngle),
+            (0.8, ArmConstants.kSecondStageMaxAngle + 1.0),
+            (0.8, ArmConstants.kSecondStageMaxAngle),
         ),
     ],
 )
@@ -125,7 +194,7 @@ def test_goal_is_clamped_to_mechanical_travel(
         robot.arm.setGoal(*requested)
         assert robot.arm.getGoal() == pytest.approx(expected)
 
-        in_range = (0.4, -0.3)
+        in_range = (0.8, -0.3)
         robot.arm.setGoal(*in_range)
         assert robot.arm.getGoal() == pytest.approx(in_range)
 
@@ -150,7 +219,7 @@ def test_at_goal_requires_both_joints_within_tolerance(
     expected_at_goal: bool,
 ) -> None:
     """Arrival is a symmetric measured-to-goal contract for both joints."""
-    goal = (0.4, -0.2)
+    goal = (0.8, -0.2)
     tolerance = ArmConstants.kArrivalToleranceRadians
 
     with control.run_robot():
@@ -168,7 +237,7 @@ def test_goal_alone_drives_the_simulated_arm_to_arrival_with_no_command(
     control: "TestController", robot: "Robot"
 ) -> None:
     """Setting a goal alone moves the arm to atGoal() through periodic()."""
-    target = (-1.0, 0.0)
+    target = (math.radians(85.0), math.radians(185.0))
     with control.run_robot():
         robot.arm.setGoal(*target)
         elapsed = 0.0
@@ -196,7 +265,7 @@ def test_go_to_requests_the_specified_pose(
     with control.run_robot():
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
 
-        requested = (0.3, -0.2)
+        requested = (0.8, -0.2)
         command = robot.arm.goTo(*requested)
         command.schedule()
         control.step_timing(seconds=0.2, autonomous=False, enabled=True)
@@ -228,7 +297,7 @@ def test_go_to_holds_the_arm_requirement(
 ) -> None:
     """goTo owns the arm so nothing else can re-goal it mid-move."""
     with control.run_robot():
-        command = robot.arm.goTo(0.3, 0.0)
+        command = robot.arm.goTo(0.8, 0.0)
         assert command.hasRequirement(robot.arm)
 
 
